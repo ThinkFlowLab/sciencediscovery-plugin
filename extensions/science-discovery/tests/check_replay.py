@@ -17,6 +17,7 @@ def exercise(page, archive, method):
     job = dict(
         id="fixture", winner=2, objective="Check display precision " * 7 + "last instruction",
         direction="minimize", metric="mae",
+        unscoredSources=[dict(index=1, parent=0, sha="a"*64, text="raise ValueError()")],
         nodes=[
             dict(index=0, parent=None, score=0.99, test=0.04, text="baseline"),
             dict(index=2, parent=0, score=0.999999999754678, gate=1.0, test=0.0000096, text="winner"),
@@ -52,10 +53,26 @@ def exercise(page, archive, method):
     page.get_by_text("回放", exact=True).click()
     page.get_by_text("暂停", exact=True).click()
     assert "0.0000096" not in page.locator("body").inner_text()
+    assert not page.locator(".rp-unscored").count()
     assert page.locator(".evolve-chart-x").all_text_contents() == ["0"]
     assert page.locator(".rp-scale").count() == 0
     page.locator('input[type="range"]').press("End")
     page.get_by_text("定位最优").click()
+    page.locator(".rp-unscored summary").click(timeout=3000)
+    assert page.locator(".rp-unscored pre").inner_text() == "raise ValueError()"
+    assert "#1" not in page.locator(".evolve-node-list").inner_text()
+    page.locator(".evolve-node-row").filter(has_text="#2").click(timeout=3000)
+    panel = page.locator(".evolve-drawer")
+    assert "候选 #2" in panel.locator("h2").inner_text()
+    assert "父节点 #0" in panel.inner_text()
+    assert panel.locator(".is-removed .evolve-diff-text").all_inner_texts() == ["baseline"]
+    assert panel.locator(".is-added .evolve-diff-text").all_inner_texts() == ["winner"]
+    page.get_by_label("放大源码").click(timeout=3000)
+    assert page.locator(".evolve-source-modal .evolve-diff-text").all_inner_texts() == panel.locator(".evolve-diff-text").all_inner_texts()
+    page.keyboard.press("Escape")
+    assert not page.locator(".evolve-source-modal").count()
+    page.get_by_label("关闭候选详情").click(timeout=3000)
+    assert not panel.count()
     page.get_by_text("对照父候选").click()
     assert page.locator(".rp-detail pre").all_inner_texts() == ["winner", "baseline"]
     with page.expect_download(timeout=4000) as event:

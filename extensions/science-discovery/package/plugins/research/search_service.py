@@ -183,6 +183,8 @@ def search(data, complete, cancel):
             rubric=rubric,
             objective=data["objective"],
             calls=count, callRoles=roles, gradingProbe=probe, gradingCard=card,
+            engineEvents=[e for e in events if e["type"] in
+                          ("seeded", "expanded", "evaluated", "merged", "search_finished")],
             winner=end["bestNodeIndex"],
             nodes=list(nodes.values()),
             stop=end.get("stopReason", ""),
@@ -291,6 +293,7 @@ def replay(run):
         )
     return dict(
         items=items,
+        unscored=job.get("unscoredSources", []),
         method=run["method"],
         terms=[],
         selected=indices[job["winner"]],

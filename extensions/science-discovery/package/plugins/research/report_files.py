@@ -1,4 +1,4 @@
-"""Freeze only explicitly selected text in this session, never a model-supplied file."""
+"""Freeze selected text or explicitly requested, verified host deliveries."""
 import asyncio
 import mimetypes
 import os
@@ -58,13 +58,22 @@ def local_upload(ctx, name):
     return uploaded_text(get_agent_sessions_dir(), sid, name)
 
 
-def freeze(state, path, content, mime=None):
+def save_text(state, path, content, mime, turn, trace=None):
     if (not content.strip() or len(content) > 50000 or "\0" in content
             or continuity.forbidden(content)):
-        return "没有保存。请确认文件为非空 UTF-8 文本，不超过 5 万字且不含敏感凭据。"
-    lab.save(state, "file-" + uuid.uuid4().hex, content, source=path)
+        return False
+    if any(v["turn"] == turn for v in state.get("versions", [])):
+        return False
+    lab.save(state, turn, content, trace=trace, source=path)
     v = state["versions"][-1]
     v["source_mime"] = mime or mimetypes.guess_type(path)[0] or "text/plain"
+    return True
+
+
+def freeze(state, path, content, mime=None):
+    if not save_text(state, path, content, mime, "file-" + uuid.uuid4().hex):
+        return "没有保存。请确认文件为非空 UTF-8 文本，不超过 5 万字且不含敏感凭据。"
+    v = state["versions"][-1]
     state.update(page="versions", detail="read", version=v["id"])
     return (f"已保存文件快照 v{v['id']}。可发送「研究报告：根据刚才的文件写摘要并标注来源」。"
             "写报告时可引用本分支最近三个版本。")
@@ -77,3 +86,80 @@ async def pin_upload(ops, state, name):
         return ("未保存文件。请先在本会话上传 TXT、CSV、TSV、Markdown 或 JSON 文本，"
                 "再单独发送「引用上传文件：文件名」。也可在「科研笔记 → 预览」选择工作区文本并点「保存快照」。")
     return freeze(state, "uploads/" + name, value)
+
+
+async def declare(host, ops, turn, args):
+    """Publish an immutable text snapshot to the current SD session only."""
+    from . import output_files, programs, recovery
+    from .extension import STATE, unpack
+
+    sid = host.sid(ops)
+    request = turn.get("request_id")
+
+    def active():
+        return (host.sid(ops) == sid and host.inflight.get(sid) is turn
+                and request and turn.get("request_id") == request and turn.get("user_query")
+                and not any(turn.get(k) for k in (
+                    "exited", "lookup_only", "brief", "conversation_only", "native_search", "local_reply"
+                )))
+
+    if not active():
+        return dict(error="inactive_tool_context")
+    path = args.get("path")
+    if (set(args) - {"path", "name", "artifact_id", "base_version_id", "call_goal"}
+            or not isinstance(path, str) or not path or path.strip() != path
+            or Path(path).is_absolute() or output_files.relative(path, "/") != path
+            or Path(path).suffix.lower() not in FORMATS
+            or args.get("name", Path(path).name) != Path(path).name):
+        return dict(error="请指定当前工作区内的相对文本文件路径，name 应与文件名一致。")
+    check = await ops.tool.check("read_file", {"file_path": path})
+    if check.decision != "allow":
+        return dict(error="host_permission_required" if check.decision == "ask" else "host_denied")
+    if not active():
+        return dict(error="inactive_tool_context")
+    reply = await ops.session.read_file(path=path)
+    raw = await programs.workspace_bytes(ops, path, 200_000, reply=reply)
+    if not active():
+        return dict(error="inactive_tool_context")
+    text = raw.decode("utf-8")
+    snap = await recovery.get(ops, STATE)
+    if not active():
+        return dict(error="inactive_tool_context")
+    state = unpack(snap)
+    versions = [v for v in state.get("versions", []) if v.get("file") == path
+                and v["branch"] == state["active"] and v["stage"] == state["mode"]]
+    latest = versions[-1] if versions else None
+    ids = (args.get("artifact_id"), args.get("base_version_id"))
+    # A trimmed history may no longer include the first snapshot of this file.
+    group = next((v["artifact_root"] for v in versions if v.get("artifact_root")), None)
+    if versions and not group:
+        group = versions[0]["id"]
+    expected = (f"result-{group}", f"version-{latest['id']}") if latest else None
+    if ids != (None, None) and ids != expected:
+        return dict(error="成果或基准版本不匹配，请核对当前会话中的最新版本。")
+    digest = lab.digest(text)
+    if latest and latest["sha"] == digest and latest["text"] == text:
+        return dict(artifact_id=expected[0], version_id=expected[1], path=path, sha256=digest, unchanged=True)
+    if latest and ids != expected:
+        return dict(error="同名成果已存在。确认需要修订后请同时提供两个版本参数。",
+                    artifact_id=expected[0], base_version_id=expected[1])
+    key = "delivery-" + lab.digest(request + "\0" + path)
+    from . import source_claims
+    try:
+        attached = source_claims.attach(state, turn, sid, text)
+    except ValueError as error:
+        return dict(error=str(error))
+    if not save_text(state, path, text, reply["file"].get("mimeType"), key, list(turn.get("trace", ()))):
+        return dict(error="未登记。请检查重复提交、敏感信息、空文件或超过 5 万字的正文。")
+    version = state["versions"][-1]
+    version.update(origin="llm_declared", request_id=request, artifact_root=group or version["id"])
+    if attached:
+        version.update(attached)
+        from .report_refs import cited
+        if {x["label"] for x in cited(state, version)} != {i["alias"] for i in version["inputs"]}:
+            return dict(error="citation_not_resolved")
+    await recovery.put(ops, STATE, state, expected_version=snap.version)
+    turn.pop("file_claims", None)
+    turn.setdefault("delivered", []).append(path)
+    return dict(artifact_id=expected[0] if latest else f"result-{version['id']}",
+                version_id=f"version-{version['id']}", path=path, sha256=digest, unchanged=False)

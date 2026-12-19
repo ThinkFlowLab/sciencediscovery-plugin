@@ -12,6 +12,22 @@ class Registration(unittest.TestCase):
     def send(self, message):
         return conversation.prepare(self.state, message, [])
 
+    def test_slash_settings_do_not_register_a_topic(self):
+        for prefix in ("/idea-tree ", "/idea-tree-team ", "研究树："):
+            self.setUp()
+            reply, kind = self.send(prefix + "研究参数：水处理材料 快速")
+            self.assertEqual(kind, "local")
+            self.assertIn("已设置", reply)
+            self.assertEqual(self.state["mode"], "tree")
+            self.assertIsNone(ideas.plan(self.state))
+            self.assertEqual(self.send(prefix + "研究参数：无效值")[1], "local")
+            self.assertIsNone(ideas.plan(self.state))
+            self.send(prefix + "比较材料的回收成本")
+            study = ideas.start(ideas.plan(self.state), "test")
+            self.assertEqual(study["settings"]["templateId"], "water-treatment-materials/v1")
+            self.assertEqual(study["settings"]["explorationIntensity"], "quick")
+            self.assertNotIn("研究参数", study["materials"])
+
     def test_wait_stays_local(self):
         objective = "如何比较带限函数的导数误差？只研究无噪声的数值微分权重。不联网。"
         reply, kind = self.send("研究树：" + objective + "请只登记课题，回复已登记，等待我点击启动。不调用工具。")

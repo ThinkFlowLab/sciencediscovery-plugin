@@ -1,4 +1,5 @@
-import {useEffect,useState} from 'react';
+import {CandidateInspector} from './views/evolve/CandidateInspector';
+import {useEffect,useState,useRef} from 'react';
 import {ScoreChart} from './views/evolve/ScoreChart';
 import {EvolveTree} from './views/evolve/EvolveTree';
 import {EvolveNodeList} from './views/evolve/EvolveNodeList';
@@ -20,6 +21,8 @@ export function Replay({data}){
  const [expanded,expand]=useState(false);
  const [fit,setFit]=useState(true);
  const [speed,setSpeed]=useState(1100);
+ const [inspecting,inspect]=useState(false);
+ const drawer=useRef<HTMLDivElement>(null);
  const candidates=[];
  const list=run.items.slice(0,end);
  let best=0;
@@ -29,8 +32,12 @@ export function Replay({data}){
      score:x.score,gateScore:program ? x.score : (x.gate??x.score),rolloutScore:x.rollout,valid:true,accepted:x.accepted??(i===best)});
  }
  if(run.judge&&end===count)best=run.selected;
- const jump=(n:number)=>{limit(n);select(n-1)};
- const pick=(n:number)=>{play(false);select(n)};
+ const jump=(n:number)=>{inspect(false);limit(n);select(n-1)};
+ const showSource=()=>{
+   inspect(true);
+   requestAnimationFrame(()=>drawer.current?.scrollIntoView({block:'start'}));
+ };
+ const pick=(n:number)=>{play(false);select(n);if(program)showSource()};
  useEffect(()=>{
    if(!playing)return;
    if(end>=count){play(false);return}
@@ -70,10 +77,28 @@ export function Replay({data}){
  {program&&list.some(x=>x.repeatOf!=null)&&<small>已评估的候选中有 {list.filter(x=>x.repeatOf!=null).length} 次代码正文重复。选中候选可查看来源。</small>}
  <div className="rp-flow"><div className="rp-card"><div className="rp-line"><b>搜索树</b><span>可拖动、缩放和选择</span></div><EvolveTree {...common}/></div>
  <EvolveNodeList {...common}/></div>
+ {program&&inspecting&&<div ref={drawer} className="rp-inspector">
+   <CandidateInspector
+     key={item.index}
+     candidate={{...candidates[selected],nodeIndex:item.index,parentIndex:parent?.index??null,
+       changeSummary:item.changeSummary,valid:item.valid??true}}
+     childCount={list.filter(x=>x.parent===selected).length}
+     sources={item.text?.trim()&&(item.parent==null||parent?.text?.trim())
+       ? {before:parent?.text??"",after:item.text} : "missing"}
+     best={selected===best} onClose={()=>inspect(false)}
+   />
+ </div>}
+ {program&&end===count&&run.unscored?.length>0&&<section className="rp-card rp-unscored">
+   <div className="rp-line"><b>未计分候选 · {run.unscored.length}</b><span>不参与排名</span></div>
+   {run.unscored.map(x=><details key={x.index}>
+     <summary>候选 #{x.index}　{x.sha.slice(0,12)}</summary>
+     {x.text?<pre>{x.text}</pre>:<p>此候选的源码未能通过归档校验。</p>}
+   </details>)}
+ </section>}
  <div className="rp-card rp-detail">
  {program&&item.repeatOf!=null&&<small>代码正文与{item.repeatOf===0?"基线":"候选 #"+item.repeatOf}相同。比较时忽略文件开头的说明，保留本次计分。</small>}
  <div className="rp-line"><b>{name(selected)}　{scoreText(item.score)}</b><span>{item.parent==null?"基线":"来自"+name(item.parent)}{program&&end===count&&item.test!=null?"　留出 "+run.metric+" "+metricText(item.test):""}{item.validation!==undefined&&end===count?"　留出 "+pct(item.validation):""}</span></div>
- {run.codec?<><p>{item.config.join(" · ")}　{item.size} B</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{item.text}</pre></>:program?<pre>{item.text}</pre>:<p>{item.text}</p>}
+ {run.codec?<><p>{item.config.join(" · ")}　{item.size} B</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{item.text}</pre></>:program?<><button onClick={()=>inspecting?inspect(false):pick(selected)} aria-expanded={inspecting}>{inspecting?"收起源码变更":"查看源码变更"}</button><pre>{item.text}</pre></>:<p>{item.text}</p>}
  <div className="rp-tags">{run.terms.map(term=><span key={term} className={item.matched.includes(term)?"hit":""}>{term}</span>)}</div>
  {parent&&<><button aria-expanded={compare} onClick={()=>setCompare(!compare)}>{compare?"收起父候选":"对照父候选"} · {scoreText(parent.score)}</button>{compare&&(program?<pre>{parent.text}</pre>:<p>{parent.text}</p>)}</>}
  <a download={'candidate-'+(program?item.index:selected+1)+(run.codec||program?'.py':'.md')} href={'data:text/plain;charset=utf-8,'+encodeURIComponent(item.text)}>{run.codec||program?"下载候选程序 ↓":"保存正文 ↓"}</a>

@@ -26,7 +26,7 @@ def named_inputs(inputs):
     for item in inputs:
         kind = "sourcefile" if item.get("sourcefile") is True else "artifact"
         counts[kind] += 1
-        yield kind, kind + str(counts[kind]), item
+        yield kind, item.get("alias") or kind + str(counts[kind]), item
 
 
 def labels(snapshot):
@@ -52,7 +52,7 @@ def live_status(state, version, note):
 def reader(state, report):
     # Old versions have a source list but no reliable inline alias contract.
     # Keep their references browsable, never guess at the meaning of prose.
-    if report.get("stage") != "report" or report.get("file"):
+    if not report.get("file_claims") and (report.get("stage") != "report" or report.get("file")):
         return None
     references = []
     for i, note in enumerate(report["sources"], 1):
@@ -85,7 +85,7 @@ def reader(state, report):
         else:
             ref.update(text=source["text"], time=source["time"], mime=source.get("source_mime"),
                        filename=source.get("file") or f"成果-v{vid}.md",
-                       path=source.get("path", []), origin=source.get("origin", {}).get("title"))
+                       path=source.get("path", []), origin=source["origin"].get("title") if isinstance(source.get("origin"), dict) else None)
         references.append(ref)
     if references:
         return dict(version=report["id"], references=references,

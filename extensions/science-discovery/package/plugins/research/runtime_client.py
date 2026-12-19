@@ -262,12 +262,15 @@ async def stream_answer(model, msgs):
             text = getattr(part, "content", None)
             if isinstance(text, str) and text:
                 size += len(text.encode())
-                if size > 12000:
-                    raise programs.ExperimentError("候选过长。")
-                pieces.append(text)
+                # Drain to the finish and usage frames even for a rejected program.
+                if size <= programs.MAX_PROGRAM_REPLY:
+                    pieces.append(text)
+                else:
+                    pieces.clear()
     if not finish:
         raise programs.ExperimentError("未收到模型结束标记，未采用流式回复。请检查连接或恢复标准预算。")
-    return SimpleNamespace(content="".join(pieces), usage_metadata=usage, finish_reason=finish)
+    return SimpleNamespace(content="".join(pieces), usage_metadata=usage, finish_reason=finish,
+                           oversized=size > programs.MAX_PROGRAM_REPLY)
 
 
 async def model_answer(model, msgs, timeout=120, *, streaming=False):
@@ -285,7 +288,8 @@ async def model_answer(model, msgs, timeout=120, *, streaming=False):
             "模型达到输出上限，未采用截断的回复。请降低推理强度、简化任务或切换模型后重试。"
         )
     content = getattr(result, "content", None)
-    if not isinstance(content, str) or not content.strip():
+    oversized = streaming and getattr(result, "oversized", False)
+    if not oversized and (not isinstance(content, str) or not content.strip()):
         raise programs.ExperimentError("模型未返回可用正文，请检查输出长度与推理设置。")
     usage = getattr(result, "usage_metadata", None)
     # WorkSwarm returns a Pydantic UsageMetadata. Some adapters return a dict.
@@ -296,6 +300,8 @@ async def model_answer(model, msgs, timeout=120, *, streaming=False):
     )
     if type(tokens) is not int or tokens <= 0:
         tokens = None
+    if oversized:
+        return dict(oversized=True, tokens=tokens)
     return dict(content=content, tokens=tokens)
 
 
@@ -336,14 +342,21 @@ async def run_job(kind, payload, model, emit, stop):
         accounted = 0
         reported = 0
         exhausted = False
+        reservation = None
         workers = plan.get("workers", 1) if track else 1
         peak = 0
 
         async def answer(ref, msgs):
-            return ref, await model_answer(
+            reply = await model_answer(
                 model, msgs, limits["modelTimeoutSeconds"],
                 streaming=track and plan.get("extended") is True,
             )
+            if track and "content" in reply:
+                try:
+                    programs.program_reply(reply["content"])
+                except programs.OversizedCandidate:
+                    reply = dict(oversized=True, tokens=reply.get("tokens"))
+            return ref, reply
 
         try:
             while True:
@@ -366,6 +379,8 @@ async def run_job(kind, payload, model, emit, stop):
                         if exhausted and out["result"].get("stop") != "budget_exhausted":
                             raise programs.ExperimentError("剩余预算不足，科研服务未确认预算停止状态。")
                         out["result"].update(modelTokens=reported, budget=limits)
+                        if reservation is not None:
+                            out["result"]["blockedReservation"] = reservation
                         if workers > 1:
                             out["result"]["peakRequestBatch"] = peak
                     return out["result"]
@@ -374,7 +389,7 @@ async def run_job(kind, payload, model, emit, stop):
                 cap = (
                     48
                     if kind == "idea_tree_run"
-                    else 40
+                    else 40 - sum(row["calls"] for row in plan.get("priorProbes", []))
                     if payload["plan"]["kind"] == "text"
                     else payload["plan"]["rounds"]
                 )
@@ -395,6 +410,13 @@ async def run_job(kind, payload, model, emit, stop):
                         if exhausted or accounted + slots * limits["maxTokensPerCall"] > limits["maxTokens"]:
                             # Return a typed refusal via the existing pending request.
                             # Only the engine can select and test the best scored node.
+                            if not exhausted:
+                                reservation = dict(
+                                    slots=slots,
+                                    perCall=limits["maxTokensPerCall"],
+                                    required=slots * limits["maxTokensPerCall"],
+                                    remaining=max(0, limits["maxTokens"] - accounted),
+                                )
                             exhausted = True
                             replies = {k: {"budgetExhausted": True} for k in asks}
                             continue

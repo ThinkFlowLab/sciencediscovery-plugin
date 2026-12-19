@@ -131,6 +131,18 @@ class Interactions(unittest.IsolatedAsyncioTestCase):
             self.assertIn("重新验证", panel)
             self.assertNotIn("重新验证", str(ui.reply_view(state, "original")))
 
+    def test_previous_probe_error_does_not_hide_cancelled_receipt(self):
+        d = self.plan
+        d.update(kind="program", status="design", step=1, error="隔离试跑失败")
+        experiment.cancel(d)
+        self.assertEqual("已取消本次实验。", experiment.draft_reply(d))
+        self.assertEqual("隔离试跑失败", d["errorBeforeCancel"])
+        self.assertIsNone(experiment.summary(d)["error"])
+        d.update(error="旧错误")
+        experiment.migrate(self.state)
+        self.assertNotIn("error", d)
+        self.assertIn("已取消", experiment.describe(d))
+
     def test_cancelled_legacy_reply_is_not_pending(self):
         d = self.plan
         d.update(status="cancelled", kind="program", modelTokens=44,
@@ -142,6 +154,32 @@ class Interactions(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(experiment.summary(d)["usageIncomplete"])
         self.assertFalse(experiment.can_retry(d))
         self.assertFalse(experiment.can_retry(dict(d, input="example", step=2)))
+
+    def test_agent_submission_receipt_is_scoped_and_read_only(self):
+        d = self.plan
+        d.update(kind="text", status="done", version=1, ix=0,
+                 job=dict(id="job", winner=0), error=None)
+        def view(req="original"):
+            return str(ui.reply_view(self.state, req))
+        self.assertNotIn("已完成", view())
+        d["queuedRequest"] = "original"
+        self.assertIn("Evolve 已完成 · 保留原稿 · 成果 v1", view())
+        self.assertNotIn("已完成", view("later"))
+        self.state.update(mode="off")
+        self.assertNotIn("已完成", view())
+        self.state.update(mode="evolve")
+        d["ix"] = 1
+        self.assertNotIn("已完成", view())
+        d.update(ix=0, kind="program")
+        d["job"]["deliverySkipped"] = "budget_exhausted"
+        self.assertIn("预算停止 · 未发布", view())
+        self.assertNotIn("成果 v", view())
+        for status, label in (("failed", "执行失败"), ("cancelled", "已取消")):
+            d["status"] = status
+            self.assertIn(label, view())
+            self.assertNotIn("重新验证", view())
+            self.assertNotIn("ed_", view())
+            self.assertNotIn(label, view("later"))
 
     async def test_terminal_and_live_turns_are_read_only(self):
         for status in ["failed", "cancelled", "done", "running"]:

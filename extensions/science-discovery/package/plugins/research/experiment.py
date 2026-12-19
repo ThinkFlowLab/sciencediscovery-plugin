@@ -21,6 +21,11 @@ STATUS = {
 }
 
 
+CHECKPOINT = re.compile(
+    r"(?:确认检查点\s*([123])(?:/4)?(?:[，, ]*继续)?|确认[，, ]*继续|开始搜索|启动实验|确认并启动|确认运行)[。！!]?"
+)
+
+
 def command(q, skills):
     m = re.match(r"^/(?:sd-)?evolve-design(?=\s|$)", q, re.I)
     mode, body = composer.command(q, skills)
@@ -42,7 +47,91 @@ def command(q, skills):
     return body.strip(), flags
 
 
+def judge_request(q, skills):
+    """Bind a user-provided scorecard before interpreting program keywords.
+
+    A rubric can mention disallowed modes or code. Only the instruction
+    above its heading selects the mode and only command flags select pace.
+    """
+    parsed = command(q, skills)
+    if not parsed:
+        return None
+    body, flags = parsed
+    heading = re.search(
+        r"(?im)^[ \t]*(?:评分标准|评分量表|量表|(?:frozen[ \t]+)?rubric)"
+        r"(?:[ \t]*[（(][^\n）)]{1,60}[）)])?[ \t]*[:：][ \t]*", body)
+    if not heading:
+        return None
+    goal = body[:heading.start()].strip()
+    if not re.search(r"(?i)(?<![a-z0-9_])llm_judge(?![a-z0-9_])", goal):
+        return None
+    if re.search(r"(?i)(?:禁止|不得|别用|不要|不可|不能|不用|不使用|without|do not|don't)"
+                 r"[^，,。；;\n]{0,24}llm_judge", goal):
+        return None
+    rubric = body[heading.end():].strip()
+    if not rubric or len(rubric) > 480 or len(goal) > 1800:
+        return dict(error="请提供 1–480 字的评分量表和不超过 1800 字的任务说明，未创建实验。")
+    return dict(goal=goal, rubric=rubric, auto=bool(flags.get("auto")), algorithm=flags.get("algorithm"))
+
+
+def judge_scope(d):
+    fields = ("id", "ix", "objective", "algorithm", "rounds", "rubric", "scaleMax",
+              "sourceMaterial", "model", "writerRoute", "judgeRoute", "seed")
+    return lab.digest(json.dumps([d.get(k) for k in fields], sort_keys=True))
+
+
+def judge_retry(s, q):
+    """Only an explicit request to resume a frozen, pre-search text probe."""
+    d = s.get("design") or {}
+    if (s.get("mode") != "evolve" or d.get("ix") != s.get("active")
+            or d.get("kind") != "text" or d.get("status") != "failed"
+            or d.get("step") != 4 or d.get("job") or d.get("progress")
+            or d.get("judgeRequests") != 8 or d.get("judgeRoute")
+            or len(d.get("priorProbes", [])) >= 2
+            or not re.fullmatch(r"基线 [01]\.\d{3} 已达或接近 0\.85，提升空间不足。请调整量表或基线后重试。", d.get("error") or "")
+            or d.get("autoJudgeScope") != judge_scope(d)):
+        return None
+    # Only the action clause grants permission. No questions, pasted text,
+    # alternative tasks, or changes to the budget, model or scoring mode.
+    action, _, exclusions = q.strip().partition("。")
+    if exclusions:
+        # Restrict any postscript to a list of excluded scoring modes.
+        banned = re.fullmatch(r"(?:不得|不要|禁止)(?:改用|使用)\s*(.+?)。?", exclusions)
+        if not banned or not set(re.split(r"\s*(?:、|，|,|或|和)\s*", banned[1].strip())) <= {
+                "dataset_metric", "test_gate", "npu_job", "custom_script"}:
+            return None
+    parts = [p.strip() for p in re.split("[，,]", action)]
+    if len(parts) > 3:
+        return None
+    if len(parts) == 3:
+        scoring = re.fullmatch(
+            r"(?:使用|采用)\s*llm_judge\s*(?:评分模式)?(?:（由评分模型按\s*0[-–](\d+)\s*打分）)?",
+            parts[1], re.I)
+        if not scoring or (scoring[1] and scoring[1] != str(d.get("scaleMax", 10))):
+            return None
+    if not re.fullmatch(
+        r"请?按(?:原|上面|之前|上一轮|同一)(?:的)?(?:[一二两三四五六七八九十\d]+条)?"
+        r"(?:标准作为冻结\s*)?(?:rubric|评分标准|量表|标准)\s*"
+        r"(?:完成(?:余下|剩余)检查点并)?(?:启动|继续|重新启动|重试)搜索[！!]?",
+        parts[0] + (parts[-1] if len(parts) > 1 else ""), re.I):
+        return None
+    return dict(goal=d["objective"], rubric=d["rubric"], auto=True,
+                algorithm=d["algorithm"], retry=d["autoJudgeScope"])
+
+
 def kind(q):
+    # An executable interface or a prohibition on the built-in codecs
+    # requires program synthesis, even when the input happens to be text.
+    if re.search(
+        r"\b(?:de)?compress\s*\(|\b(?:def|function)\s+[a-z_]\w*\s*\("
+        r"|(?:禁止|不能|不得|不许|不用|禁用|不允许|不准|without|must not|do not|no )"
+        r"[^。；;\n]{0,50}\b(?:zlib|lzma|bz2)\b"
+        r"|\b(?:scipy\.optimize|custom_script|evaluatorSource|evaluatorPath|gateShards)\b"
+        r"|(?:编写|实现|设计|写一对|implement|write)[^。；;\n]{0,80}"
+        r"(?:压缩算法|编解码器|compress\s*[/、和&]+\s*decompress|解压函数|评估器)",
+        q, re.I,
+    ):
+        return "unknown"  # draft_program owns general, non-preset experiments
     if re.search(
         r"压缩(?!提示词|篇幅|摘要|字数)|compress(?:ion)?\b|\bzlib\b", q, re.I
     ) and not re.search(
@@ -113,6 +202,12 @@ def search_summary(job):
         result["stopReason"] = job["stop"]
     if "attempts" in job:
         result["attempts"] = job["attempts"]
+    if job.get("deliverySkipped"):
+        result["deliverySkipped"] = job["deliverySkipped"]
+    if job.get("blockedReservation"):
+        result["blockedReservation"] = dict(job["blockedReservation"])
+    if job.get("unscoredSources"):
+        result["unscoredIndices"] = [node["index"] for node in job["unscoredSources"]]
     return result
 
 
@@ -130,6 +225,8 @@ def import_summary(job):
     result = {}
     if "allowedImports" in job:
         result["allowedImports"] = job["allowedImports"]
+        if job.get("oversizedReplies"):
+            result["oversizedReplies"] = job["oversizedReplies"]
         if job.get("importRejections"):
             result["importRejections"] = job["importRejections"]
     return result
@@ -224,9 +321,14 @@ def summary(d):
     if d.get("status") == "checking":
         result["phase"] = d["probeStage"]
     if d.get("kind") == "program":
+        if d.get("split"):
+            result["split"] = dict(d["split"])
+        if d["status"] == "done" and job.get("winner") is not None:
+            result["selectedIndex"] = job["winner"]
+            if job.get("searchStatus"):
+                result["searchStatus"] = job["searchStatus"]
         if d["status"] == "done" and (leaders := tied_leaders(job)):
             result["tiedTopIndices"] = leaders
-            result["selectedIndex"] = job["winner"]
         result.update(import_summary(job or d))
         result.update(search_summary(job))
         result["workers"] = d.get("workers", 1)
@@ -234,6 +336,8 @@ def summary(d):
             result["executionMode"] = job["executionMode"]
     if d.get("kind") == "program" and not d.get("local"):
         result["budget"] = programs.budget(d)
+        if d.get("generation"):
+            result.update(d["generation"])
         result["modelTokens"] = job.get("modelTokens", d.get("modelTokens"))
     if d["status"] == "cancelled" and d.get("stoppedRequest"):
         result["stoppedRequest"] = dict(d["stoppedRequest"])
@@ -398,6 +502,11 @@ def cancel(d):
         d["stoppedRequest"] = dict(phase=pending["phase"], number=pending["number"])
     d.pop("launch", None)
     d.pop("probeStage", None)
+    # A failed probe is historical after cancellation. It must not mask
+    # the stop receipt in chat, the notebook or subsequent tool queries.
+    error = d.pop("error", None)
+    if error:
+        d["errorBeforeCancel"] = error
     d.update(status="cancelled", auto=False)
 
 
@@ -411,7 +520,7 @@ def can_retry(d):
 def migrate(s):
     if s.get("design"):
         d = s["design"]
-        if d.get("status") == "cancelled" and "pendingModel" in d:
+        if d.get("status") == "cancelled" and ("pendingModel" in d or "error" in d):
             cancel(d)
         return
     b = s["branches"][s["active"]]
@@ -548,12 +657,30 @@ async def forward(d, ops):
         if d.get("invalidTokenBudget") or limits["maxTokens"] < reserve:
             d["error"] = f"请在主对话输入「总预算 {reserve} token」或更高额度，最多 600000。"
             return
+    if d["step"] == 3 and d.get("writerRoute") and not d["local"]:
+        try:
+            assist.verify_judge(d["writerRoute"])
+        except Exception:
+            d.update(step=2, auto=False, error="写作模型配置已变化。请重新核对预算，尚未启动搜索。")
+            d["history"] = d["history"][:1]
+            d.pop("writerRoute", None)
+            d.pop("model", None)
+            return
     if d["step"] == 2:
+        d.pop("writerRoute", None)
         if d["local"]:
             d["model"] = "项目候选" if d["kind"] == "program" else "本地参数搜索"
         else:
             try:
-                d["model"] = await assist.session_model(ops)
+                d["model"] = await assist.session_model(ops, binding=d)
+                if d["kind"] == "program":
+                    policy = assist.generation_policy(d.get("writerRoute"), d.get("thinkingOverrides", {}))
+                    d["generation"] = policy
+                    if not d.get("manualCeiling"):
+                        d["extended"] = policy["thinking"] != "disabled"
+            except assist.ModelChoiceError as exc:
+                d["error"] = str(exc)
+                return
             except Exception:
                 d["error"] = "未能确定写作模型，请在主对话选择已配置的单个文本模型。" + (
                     "也可回复「本地搜索」。" if d["kind"] == "codec" else ""
@@ -615,16 +742,35 @@ def _read_count(raw):
     return 10 * _HAN_DIGITS.index(tens[1] or "一") + _HAN_DIGITS.index(tens[2] or "零")
 
 
+# A full imperative advances one checkpoint only. Never infer permission
+# from an isolated approval, quoted material, a recommendation or a question.
+RECOMMENDED_SEARCH = re.compile(
+    r"(?:(?:你决定|请)[，, ]*)?按(?:文档)?推荐规模(?:直接跑|运行|执行)?[，,；;。 ]*"
+    r"(?:使用|用) *(puct|openevolve)[，,；;。 ]*(?:完成(?:余下|剩余)?检查点并)?"
+    r"(?:启动搜索|开始搜索)[。！!]?", re.I
+)
+
+
 def program_options(body, flags):
     algorithms = set(re.findall(r"(?<![a-z])(?:openevolve|puct)(?![a-z])", body.lower()))
     algorithm = flags.get("algorithm")
     if not algorithm and len(algorithms) == 1:
         algorithm = algorithms.pop()
     values = {_read_count(next(filter(None, match.groups()))) for match in _EXPANSIONS.finditer(body)}
+    values.update(int(x) for x in re.findall(r"\bexpansions\s*[:=]\s*(\d{1,6})\b", body, re.I))
     count = next(iter(values), 3)
     if len(values) > 1 or not 1 <= count <= programs.MAX_EXPANSIONS:
         raise programs.ExperimentError(f"请指定唯一的扩展次数（1 至 {programs.MAX_EXPANSIONS} 次），本次没有提交实验。")
-    return dict(algorithm=algorithm, rounds=count)
+    workers = {int(x) for x in re.findall(
+        r"\bworkers?\s*[:=]\s*(\d{1,6})\b", body, re.I)}
+    workers.update(int(x) for x in re.findall(r"(?<![.0-9])(\d{1,6})\s*(?:个\s*)?workers?\b", body, re.I))
+    if len(workers) > 1:
+        raise programs.ExperimentError("并行数不一致，请给出一个明确的工作器数量。")
+    options = dict(algorithm=algorithm, rounds=count)
+    if workers:
+        options["workers"] = workers.pop()
+        programs.parallelism(count, options["workers"])
+    return options
 
 
 def node_target(state, query, skills):
@@ -878,10 +1024,24 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
             return True
         return False
     else:
-        confirm = re.fullmatch(
-            r"(?:确认检查点\s*([123])(?:/4)?(?:[，, ]*继续)?|确认[，, ]*继续|开始搜索|启动实验|确认并启动|确认运行)[。！!]?",
-            q,
-        )
+        requested = RECOMMENDED_SEARCH.fullmatch(q) if not skills else None
+        if (requested and active and d.get("ix") == s["active"] and d.get("kind") == "program"
+                and d.get("draft") and d.get("skill") == "evolve-design" and not d.get("local")
+                and d["step"] in (1, 2, 3)):
+            # Apply the tutorial scale only to a design that can use that algorithm.
+            # Changing a budget that was already displayed always needs another turn.
+            d["auto"] = False
+            if requested[1].lower() != d["algorithm"]:
+                d["error"] = "当前算法与指定算法不一致。请核对或新建实验。"
+                return True
+            changed = (d["rounds"], d.get("workers", 1)) != (16, 4)
+            d.update(rounds=16, workers=4)
+            for key in ("parallelError", "invalidExpansion", "error"):
+                d.pop(key, None)
+            if not (changed and d["step"] == 3):
+                await forward(d, ops)
+            return True
+        confirm = CHECKPOINT.fullmatch(q)
         if not confirm and not design_edit(q, d["kind"]):
             return False
         d.pop("error", None)
@@ -917,6 +1077,7 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
                 d["tokenBudget"] = int(total[1])
             elif q in ("提高预算", "恢复标准预算") and not d.get("local"):
                 d["extended"] = q == "提高预算"
+                d["manualCeiling"] = True
             elif budget and not d.get("local"):
                 if not 1 <= int(budget[1]) <= programs.MAX_EXPANSIONS:
                     d["invalidExpansion"] = d["error"] = "程序实验支持 1–40 次扩展。"
@@ -1113,6 +1274,8 @@ def algorithm(d):
 
 
 def draft_reply(d):
+    if d["status"] == "cancelled":
+        return describe(d)
     if d.get("error"):
         return d["error"]
     if d["status"] != "design" or d["step"] == 3:
@@ -1188,16 +1351,35 @@ def save(s, d, job):
         result = program_result(result, job)
     if d["kind"] == "program" and job.get("attempts", 0) > len(job["nodes"]) - 1:
         result += f" 另有 {job['attempts'] - len(job['nodes']) + 1} 次尝试未计分。"
+    if job.get("oversizedReplies"):
+        result += f" {job['oversizedReplies']} 份回复超过 12,000 字节，已计入请求预算，未参与评分。"
     rejected = job.get("importRejections")
     if rejected:
         result += " 导入检查未通过 · " + "，".join(
             f"{item['reason']}（{item['sha'][:8]}）" for item in rejected[:4]
         ) + ("等共 %d 份" % len(rejected) if len(rejected) > 4 else "") + "。"
     if job.get("stop") == "budget_exhausted":
+        if reservation := job.get("blockedReservation"):
+            result += (f" 下一批需预留 {reservation['slots']} × {reservation['perCall']:,}"
+                       f" = {reservation['required']:,} token，剩余 {reservation['remaining']:,}。")
         result += (" 剩余预算不足下一批生成，已完成复算。" if job.get("testGate")
                    else " 剩余预算不足下一批生成，已对有效候选完成独立测试。")
     if job.get("modelTokens") is not None:
         result += f" 服务报告用量 {job['modelTokens']:,} token。"
+    # Match upstream deliveryOutcome. Keep the measurements and replay, but a
+    # budget stop or an unchanged seed must never mint a new program version.
+    if d["kind"] == "program" and job.get("searchStatus") in {"budget_exhausted", "succeeded"}:
+        stopped = job["searchStatus"] == "budget_exhausted"
+        if stopped or job["winner"] == 0:
+            job.pop("version", None)
+            job["deliverySkipped"] = "budget_exhausted" if stopped else "seed_won"
+            reason = "预算不足，搜索已停止" if stopped else "基线胜出"
+            d.pop("version", None)
+            d.pop("checkpointSources", None)
+            d.update(status="done", job=job, progress=[],
+                     result=f"{reason}。保留搜索回放，未发布新成果。{result}")
+            s["experiments"] = (s.get("experiments", []) + [job])[-10:]
+            return
     previous = s["active"], s["mode"]
     s.update(active=d["ix"], mode="evolve")
     try:
@@ -1246,7 +1428,7 @@ def save(s, d, job):
         if d.get("baselineSource"):
             job["baselineSource"] = dict(d["baselineSource"])
         v["judgment"] = {
-            k: v for k, v in job.items() if k != "nodes" and k != "version"
+            k: v for k, v in job.items() if k not in ("nodes", "version", "unscoredSources")
         }
         v["judgment"]["nodes"] = [
             {k: v for k, v in x.items() if k != "text"} for x in job["nodes"]

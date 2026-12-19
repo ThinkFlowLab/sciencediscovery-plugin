@@ -80,3 +80,23 @@ viewer.write_text('import { PluginConfig } from "molstar/lib/mol-plugin/config.j
           controls: { ...spec.components?.controls, left: "none" } };
         spec.config = [...(spec.config ?? []), [PluginConfig.Viewport.ShowExpand, false]];
     """))
+
+# Upstream's panel fetches sources over its own HTTP API. The extension already
+# receives the parent and child together in the signed replay for this run.
+path = root/"CandidateInspector.tsx"
+raw = path.read_text()
+start = raw.index("  useEffect(() => {\n    const own = candidate.codeHash;")
+stop = raw.index("  // A new selection", start)
+path.write_text(raw[:start] + raw[stop:])
+change("CandidateInspector", [
+    ('from "../../text.js"', 'from "../../chartText.js"'),
+    ('import type { ApiClient } from "../../api/client.js";', ''),
+    ('import { getEvolveCandidate } from "../../api/evolve.js";', ''),
+    ('  client: ApiClient;', '  sources: Sources;'),
+    ('  client,', '  sources,'),
+    ('  parent?: EvolveCandidateView;', ''),
+    ('  parent,\n  runId,', ''),
+    ('  runId: string;', ''),
+    ('  const [sources, setSources] = useState<Sources>("loading");', ''),
+    ('TEXT.evolve.detail.nodeTitle(candidate.nodeIndex)', 'candidate.nodeIndex === 0 ? "基线" : "候选 #" + candidate.nodeIndex'),
+])

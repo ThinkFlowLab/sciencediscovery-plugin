@@ -1,7 +1,7 @@
 """SD viewer links for host-delivered outputs. Resolve only in this session."""
 
 from pathlib import Path, PurePosixPath
-import json, re, asyncio
+import json, re, asyncio, logging
 from . import structures, lab, programs
 
 DOCS = {
@@ -195,6 +195,97 @@ def checkpoint(entries):
         if paths:
             saved[request] = paths[:6]
     return saved
+
+
+
+def record_delivery(pending, call, name, outcome, candidates):
+    """Keep proof of an explicit text delivery separate from preview hints."""
+    if name not in ("write_file", "send_file_to_user") or not candidates:
+        return
+    query = pending.get("user_query") or ""
+    if not re.search(r"\bartifacts?\b|\bdeliver(?:able)?s?\b|交付|作为成果|登记成果|作为产物|声明产物", query, re.I):
+        return
+    result = outcome.result
+    plain_send = name == "send_file_to_user" and isinstance(result, str)
+    if not plain_send and getattr(result, "success", None) is not True:
+        return
+    if name == "write_file":
+        args = call.arguments
+        if isinstance(args, str):
+            args = json.loads(args)  # Already parsed successfully by paths().
+        if call.tool_name == "tool_call":
+            args = args["args"]
+        body = args.get("content")
+        if isinstance(body, str) and 0 < len(body) <= 50000 and supported(candidates[0]):
+            writes = pending.setdefault("writes", {})
+            if len(writes) < 12 or candidates[0] in writes:
+                writes[candidates[0]] = lab.digest(body)
+        return
+    # beta1 may package a denial, duplicate or partial send as a successful tool
+    # result. Only accept a receipt for every file in this batch.
+    payload = result if plain_send else getattr(result, "data", None)
+    if isinstance(payload, dict):
+        payload = payload.get("content")
+    receipt = payload if isinstance(payload, str) else outcome.text or ""
+    count = len(candidates)
+    first = receipt.strip().partition("\n")[0] if isinstance(receipt, str) else ""
+    if first not in (f"成功发送 {count} 个文件", f"Sent {count} file(s)"):
+        return
+    if pending.get("writes") and all(supported(p) and Path(p).is_absolute() for p in candidates):
+        sent = pending.setdefault("sent", {})
+        for path in candidates:
+            if len(sent) < 3:
+                sent[path] = pending["writes"].copy()
+
+
+async def delivery_document(ops, absolute):
+    """Resolve beta1's unbound completion callback via authenticated session metadata."""
+    from . import continuity, setup_sd
+
+    sid = ops.session_context.session_id
+    root = await ops.session.root()
+    if not root:
+        async with asyncio.timeout(3), setup_sd.local_gateway() as rpc:
+            meta = await rpc("session.get_metadata", dict(session_id=sid))
+        continuity.domain(meta, ops.session_context)
+        root = meta.get("project_dir")
+    if not root:
+        return await document(ops, absolute)
+    path = relative(absolute, root)
+    if not path or Path(root).parent == Path(root) or ops.session_context.session_id != sid:
+        raise ValueError("Invalid workspace binding")
+    reply = await ops.session.read_file(path=path)
+    raw = await programs.workspace_bytes(ops, path, 200000, reply=reply)
+    if ops.session_context.session_id != sid:
+        raise ValueError("Session switched")
+    return dict(path=path, content=raw.decode("utf-8"), mimeType=reply["file"].get("mimeType"))
+
+
+async def save_deliveries(ops, state, request, pending):
+    """Snapshot only the exact bytes written and sent in this completed turn."""
+    from . import report_files
+
+    changed = False
+    for absolute, writes in pending.get("sent", {}).items():
+        try:
+            doc = await delivery_document(ops, absolute)
+            path = doc["path"]
+            if writes.get(absolute, writes.get(path)) != lab.digest(doc["content"]):
+                continue
+            turn = "delivery-" + lab.digest(request + "\0" + path)
+            changed |= report_files.save_text(
+                state, path, doc["content"], doc["mimeType"], turn, pending.get("trace")
+            )
+        except (AttributeError, OSError, ValueError, RuntimeError, TypeError, KeyError,
+                programs.ExperimentError) as exc:
+            logging.getLogger(__name__).warning("SD delivery snapshot unavailable (%s)", type(exc).__name__)
+            continue
+    if pending.get("writes") and not changed:
+        logging.getLogger(__name__).info(
+            "SD delivery snapshot unchanged, writes=%d receipts=%d",
+            len(pending["writes"]), len(pending.get("sent", {})),
+        )
+    return changed
 
 
 async def remember(ops, s, req, candidates):

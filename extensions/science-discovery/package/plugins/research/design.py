@@ -5,7 +5,7 @@ import math
 import re
 from . import lab, programs
 
-INSTRUCTIONS = """You design a reproducible numerical programming experiment. Return ONLY a JSON object with fields
+INSTRUCTIONS = """You design a reproducible programming experiment. Start with the shortest correct baseline, not an optimized solution. Leave algorithm improvements to the approved search. Keep the design compact (aim for 10 lines of baseline, 30 of evaluator). Do not enumerate alternative designs. Respect prohibited libraries and the requested function signatures. For self-contained algorithm tasks, generate a deterministic test distribution per shard unless the user requires a particular dataset. Label generated data as test inputs; never present them as measurements. Return ONLY a JSON object with fields
 contract (concise task, candidate Python signature, input domain, metric and limits in Chinese),
 baseline (Python source), evaluator (Python source), metric (ASCII identifier), direction (minimize or maximize), bounds ([low,high]).
 Keep the public contract focused on the candidate interface, input domain and metric. Never put reference formulas, answers, scoring implementation or test cases in the baseline or its comments. Use an independent higher-precision reference where practical. State in the contract if the reference is approximate.
@@ -45,14 +45,14 @@ def validate(obj):
             compile(code, "<design>", "exec")
     except (ValueError, KeyError, TypeError, SyntaxError, RecursionError, OverflowError):
         raise programs.ExperimentError("实验草案结构或代码不完整，未运行。请明确函数接口、计分方式和输入范围后重新设计。") from None
-    return {**{k: obj[k] for k in FIELDS}, **programs.import_rules(obj)}
+    return {**{k: obj[k] for k in FIELDS}, **programs.import_rules(obj), **programs.split_rules(obj)}
 
 
 def digest(obj):
     return lab.digest(json.dumps(obj, ensure_ascii=False, sort_keys=True, allow_nan=False))
 
 
-async def generate(ops, s, goal, *, number=None, rounds=3, algorithm=None, skill=False):
+async def generate(ops, s, goal, *, number=None, rounds=3, algorithm=None, skill=False, workers=1, split=None, scoring=None):
     from . import assist, runtime_client, experiment
 
     if algorithm is None:
@@ -64,8 +64,11 @@ async def generate(ops, s, goal, *, number=None, rounds=3, algorithm=None, skill
     subject = (anchor["hypothesis"] + "\n" if anchor else "") + goal.strip()
     if not subject or len(subject) > 1800 or type(rounds) is not int or not 1 <= rounds <= programs.MAX_EXPANSIONS or algorithm not in ("puct", "openevolve"):
         raise programs.ExperimentError("请给出明确、简短、可独立验证的计算目标。")
+    split = programs.split_rules(dict(split=programs.TUTORIAL if split is None else split))["split"]
+    count = sum(split[key] for key in ("rolloutShards", "gateShards", "testShards"))
     try:
-        name = await assist.session_model(ops)
+        binding = {}
+        name = await assist.session_model(ops, binding=binding)
         instructions = INSTRUCTIONS
         if skill:
             # The host adapter verifies ownership before dispatching native chips.
@@ -77,8 +80,14 @@ async def generate(ops, s, goal, *, number=None, rounds=3, algorithm=None, skill
                             "Do not call tools, execute code or narrate the steps. Propose a simple "
                             "baseline and measurable defaults if the user did not specify them. "
                             "Disclose those choices in contract.\n" + INSTRUCTIONS)
-        response = await runtime_client.model_answer(assist.configured_model(name, program=True), [
-            dict(role="system", content=instructions), dict(role="user", content=subject)])
+        instructions = instructions.replace("integer shard ids 0..9", f"integer shard ids 0..{count-1}")
+        brief = subject
+        if scoring:
+            brief += ("\nScoring requirements. Keep any supplied metric identifier and direction "
+                      "exactly as given. Interpret howScored as the evaluation criterion.\n"
+                      + json.dumps(scoring, ensure_ascii=False))
+        response = await runtime_client.model_answer(assist.configured_model(name, program=True, writer=binding.get("writerRoute")), [
+            dict(role="system", content=instructions), dict(role="user", content=brief)])
         src = response["content"].strip()
         match = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", src, re.S)
         raw = json.loads(match[1] if match else src)
@@ -88,20 +97,36 @@ async def generate(ops, s, goal, *, number=None, rounds=3, algorithm=None, skill
                 note = note[:520].rsplit("。", 1)[0] + "…" if "。" in note[:520] else note[:520] + "…"
             raise MissingInput("缺少实验条件，未运行。" + note)
         draft = validate(raw)
+        for key in ("metric", "direction"):
+            if scoring and key in scoring and draft[key] != scoring[key]:
+                raise programs.ExperimentError(
+                    f"草案的 {key} 与指定值 {scoring[key]} 不一致，未创建或执行。请保持评分要求重新设计。"
+                )
+        draft["split"] = split
     except programs.ExperimentError:
         raise
+    except assist.ModelChoiceError as exc:
+        raise programs.ExperimentError(str(exc)) from None
     except Exception:
         raise programs.ExperimentError("会话模型未能生成有效实验草案。请检查模型或指定项目清单。") from None
+    return prepare(s, subject, draft, name, rounds, workers, algorithm, anchor,
+                   workflow if skill else None)
+
+
+def prepare(s, subject, draft, name, rounds, workers, algorithm, anchor, workflow=None):
+    """Both the agent's create_evolve_run and the one-sentence designer stop at review."""
+    from . import experiment
+    programs.parallelism(rounds, workers)
     d = experiment.create(s, subject, dict(algorithm=algorithm))
     d.pop("invalid_budget", None)
     d.pop("error", None)
     d.update(kind="program", status="design", input="会话实验草案", link=anchor, auto=False,
-             local=False, rounds=rounds, draft=draft, author=name, **programs.import_rules(draft),
+             local=False, rounds=rounds, workers=workers, draft=draft, author=name, **programs.import_rules(draft), **programs.split_rules(draft),
              objective=subject + "\n" + draft["contract"], metric=draft["metric"],
              bounds=draft["bounds"], direction=draft["direction"],
              files=["baseline.py", "evaluate.py"],
              hashes=[digest(draft), lab.digest(draft["baseline"]), lab.digest(draft["evaluator"])])
-    if skill:
+    if workflow:
         d.update(skill="evolve-design", skillSha=lab.digest(workflow))
     return d
 
@@ -111,6 +136,7 @@ def frozen(d):
     code = [obj[k] for k in ("baseline", "evaluator")]
     if (d["hashes"] != [digest(obj), *map(lab.digest, code)]
             or any(obj[k] != d[k] for k in ("metric", "bounds", "direction"))
+            or d.get("split") != obj.get("split")
             or d.get("allowedImports") != obj.get("allowedImports")):
         raise programs.ExperimentError("草案校验失败，请重新设计并确认。")
     return code
@@ -192,7 +218,7 @@ def _fork(state, old, version, node, evaluator, *, selected):
         d.update(kind="program", step=1, link=old.get("link"), **params)
         return d
     draft = validate(dict(
-        **programs.import_rules(old),
+        **programs.import_rules(old), **programs.split_rules(old),
         contract=(old.get("draft") or {}).get("contract") or old["objective"][-1200:],
         baseline=node["text"], evaluator=evaluator, metric=old["metric"],
         direction=old["direction"], bounds=list(old["bounds"]),
@@ -210,7 +236,7 @@ def _fork(state, old, version, node, evaluator, *, selected):
     d.update(kind="program", step=1, input="会话实验草案", link=old.get("link"),
              objective=old["objective"], author=f"沿用 {source} {label} #{node['index']}",
              baselineSource=parent, draft=draft, metric=draft["metric"], bounds=draft["bounds"],
-             **programs.import_rules(draft),
+             **programs.import_rules(draft), **programs.split_rules(draft),
              direction=draft["direction"], files=["baseline.py", "evaluate.py"],
              hashes=[digest(draft), parent["sha"], parent["evaluator"]])
     return d
@@ -308,7 +334,7 @@ def keep_interrupted(state, old):
         return
     keys = ("id", "status", "step", "ix", "link", "input", "kind", "draft", "algorithm",
             "metric", "direction", "bounds", "objective", "progress", "checkpointSources",
-            "files", "hashes", "dataset", "datasetSeed", "testGate", "gateSeed", "baselineSource")
+            "files", "hashes", "split", "allowedImports", "dataset", "datasetSeed", "testGate", "gateSeed", "baselineSource")
     saved = {k: old[k] for k in keys if k in old}
     saved["probe"] = {"value": old["probe"].get("value")}
     prior = [d for d in state.get("interruptedRuns", []) if d["id"] != old["id"]]

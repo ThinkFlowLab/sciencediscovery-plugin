@@ -92,11 +92,11 @@ def project(state):
     previous = None
     linked_sources = set()
     for v in state.get("versions", []):
-        report = v.get("stage") == "report" and not v.get("file")
+        report = bool(v.get("file_claims")) or (v.get("stage") == "report" and not v.get("file"))
         references = list(cited(state, v)) if report else []
         cited_versions = {r["version"] for r in references if "version" in r}
         cited_notes = {r["label"] for r in references if r["kind"] == "evidence"}
-        source_file = v.get("file") and v.get("source_mime")
+        source_file = v.get("origin") != "llm_declared" and v.get("file") and v.get("source_mime")
         title = v["file"].rsplit("/", 1)[-1] if source_file else (
             "研究报告" if report else v.get("file") or receipt_title(v) or v["path"][-1]
         )
@@ -111,7 +111,7 @@ def project(state):
         if report and v.get("reference_schema") == 1 and not v.get("cut") and digest(v["text"]) == v["sha"]:
             n.props["referenceCount"] = len(references)
         link(nodes["b" + str(v["branch"])], n, "形成")
-        if v.get("origin"):
+        if isinstance(v.get("origin"), dict):
             origin = v["origin"]
             link(
                 add(
@@ -142,6 +142,14 @@ def project(state):
             )
             link(c, n, "出自")
             link(note(evidence), c, "依据标注")
+        resolved = {ref["label"]: ref["version"] for ref in references if "version" in ref}
+        for index, claim in enumerate(v.get("file_claims", [])):
+            if not all(label in resolved for label in claim["aliases"]):
+                continue
+            c = add(f"fileclaim{v['id']}-{index}", "主张", claim["text"], "模型声明 · 待核查")
+            link(c, n, "出自")
+            for label in claim["aliases"]:
+                link(nodes["v" + str(resolved[label])], c, "引用文件")
         if v.get("file_input"):
             f = v["file_input"]
             link(add("f" + f["sha"], "输入文件", f["path"], f["sha"]), n, "分析输入")

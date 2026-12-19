@@ -78,6 +78,11 @@ def _artifacts(versions, rows, sid, project, title):
                 versions=[],
             )
         item = groups[key]
+        if v.get("origin") == "llm_declared":
+            item["origin"] = "llm_declared"
+            root = v.get("artifact_root")
+            if type(root) is int and 0 < root <= number and not item["versions"]:
+                item["id"] = f"result-{root}"
         item.update(currentVersion=number, updatedAt=v["time"])
         refs = list(v.get("inputs", []))
         if v.get("reviewed"):
@@ -92,7 +97,7 @@ def _artifacts(versions, rows, sid, project, title):
             content=dict(hash=row["checksum"], size=row["size"]),
             inputArtifactVersionIds=list(dict.fromkeys(inputs)), executionRunIds=[],
         )
-        if v.get("stage") == "report" and not v.get("file") and v.get("reference_schema") == 1:
+        if (v.get("file_claims") or (v.get("stage") == "report" and not v.get("file"))) and v.get("reference_schema") == 1:
             # The Desktop importer restores artifacts, not graph SourceFile
             # nodes. Point the original alias at our verified text snapshot.
             # Desktop numbers imported revisions per artifact in import order.
@@ -142,7 +147,7 @@ def _script_replay(sources, job, bounds, objective):
     if (not original or original.get("sha") != sha256(base.encode()).hexdigest()
             or programs.card(dict(job, bounds=bounds), sources["evaluate.py"])["hash"] != job["scorecard"]):
         return
-    plan = dict(**programs.import_rules(job), mode="custom_script", objective=objective, metric=job["metric"],
+    plan = dict(**programs.import_rules(job), **programs.split_rules(job), mode="custom_script", objective=objective, metric=job["metric"],
                 direction=job["direction"], range=bounds, baseline="baseline.py",
                 evaluator="evaluate.py", candidates=["candidate.py"], expansions=1, workers=1)
     data = encode(plan)
@@ -162,8 +167,7 @@ def export_title(state, reproduce=None):
 
 def reproduction(state, v):
     """Return only verified session-generated code. Never read project paths."""
-    from . import design
-    from .sciencediscovery_evolve.shard_roles import cases_for
+    from . import design, programs
 
     job = v.get("judgment") or {}
     hashes = job.get("files") or {}
@@ -173,7 +177,7 @@ def reproduction(state, v):
     draft = (state.get("design") or {}).get("draft")
     if not draft or design.digest(draft) != digest:
         draft = state.get("export_drafts", {}).get(digest)
-    if not draft or design.digest(draft) != digest:
+    if not draft or design.digest(draft) != digest or draft.get("split") != job.get("split"):
         return
     winner = next((x for x in job["nodes"] if x["index"] == job["winner"]), None)
     if not winner or winner["sha"] != v["sha"]:
@@ -192,7 +196,10 @@ def reproduction(state, v):
     return sources, dict(
         version=v["id"], runId=job["id"], method=job["method"], metric=job["metric"],
         direction=job["direction"], test=job["test"], scorecard=job["scorecard"],
-        shards=list(cases_for([8, 9], 10, 0)), sha256=actual, contract=draft["contract"],
+        **programs.split_rules(job), engineEvents=job.get("engineEvents", []),
+        searchStatus=job.get("searchStatus"),
+        shards=list(programs.script_cases(job, programs.script_slots(job, "test"))),
+        sha256=actual, contract=draft["contract"],
     )
 
 
@@ -229,7 +236,6 @@ async def project_reproduction(ops, v, action, experiments=()):
     """Read the selected run's hash-locked inputs after an explicit export."""
     from pathlib import PurePosixPath
     from . import programs
-    from .sciencediscovery_evolve.shard_roles import cases_for
 
     if not action or action != project_action(v):
         raise programs.ExperimentError("所选成果已变化，请回到成果页重新选择。")
@@ -344,7 +350,11 @@ async def project_reproduction(ops, v, action, experiments=()):
             sources["replay.json"] = encode(replay).decode()
     else:
         sources["evaluate.py"] = await verified("评估器", names[1], str(parent / names[1]), 64000)
-        meta["shards"] = list(cases_for([8, 9], 10, 0))
+        if job.get("split") != m.get("split"):
+            raise programs.ExperimentError("分片配置与已保存的实验不一致。")
+        meta.update(**programs.split_rules(job), engineEvents=job.get("engineEvents", []),
+                    searchStatus=job.get("searchStatus"))
+        meta["shards"] = list(programs.script_cases(job, programs.script_slots(job, "test")))
         _script_replay(sources, job, m.get("range", [0, 1]), m["objective"])
     meta["sha256"] = {k: sha256(value.encode()).hexdigest() for k, value in sources.items()}
     return sources, meta
@@ -514,9 +524,9 @@ def archive(state, token, *, reproduce=None):
         createdAt=created,
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.217",
+            version="0.9.244",
             plugin="science.discovery.native",
-            pluginVersion="0.9.217",
+            pluginVersion="0.9.244",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

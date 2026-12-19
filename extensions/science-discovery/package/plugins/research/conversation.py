@@ -113,7 +113,27 @@ def params(s, q):
     )
 
 
+_SKIP_LOOKUP = re.compile(
+    r"不查文献|不要检索|无需检索|不联网"
+    r"|(?<!不要)(?<!不能)(?<!不可)(?<!别)(?<!勿)(?<!不)跳过(?:文献)?检索"
+    r"|(?:^|[.!;。！；\n])\s*(?:please\s+)?"
+    r"(?:skip\s+(?:the\s+)?literature\s+(?:retrieval|search)"
+    r"|(?:do\s+not|don't)\s+(?:retrieve\s+literature|search\s+(?:the\s+)?literature))"
+    r"(?=\s*(?:[.,;!。！；，\n]|$))",
+    re.I,
+)
+
+
 def begin(s, body):
+    message = _select_topic(s, body)
+    # Check the original request, including when resuming a pre-upgrade branch.
+    b = current(s)
+    if body and b.get("objective", b["name"]) == body[:2000] and _SKIP_LOOKUP.search(body):
+        b["skip_lookup"] = True
+    return message
+
+
+def _select_topic(s, body):
     s.update(mode="tree", page="tree")
     b = current(s)
     if not body:
@@ -138,8 +158,6 @@ def begin(s, body):
         s["branches"].append(b)
         s["active"] = len(s["branches"]) - 1
     b.update(name=body.splitlines()[0][:60], objective=body[:2000])
-    if re.search("不查文献|跳过检索|不要检索|无需检索|不联网", body):
-        b["skip_lookup"] = True
     return "在主对话简述研究目标、约束和缺少的证据。下方会显示可操作的研究卡片，未启动前不得声称已评估，不生成假的树或分支。"
 
 
@@ -223,6 +241,12 @@ def prepare(s, q, skills):
         return None, None
     stage, body = specify(q, skills)
     if stage == "tree":
+        # Explicit settings are local controls, never topics or search terms.
+        if _PARAM_PREFIX.match(body):
+            note = params(s, body)
+            if note:
+                s["mode"] = "tree"
+                return Registration(note), "local"
         return register_topic(s, body)
     if stage in PHASE:
         s.update(mode=stage)

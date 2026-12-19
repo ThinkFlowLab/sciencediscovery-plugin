@@ -112,6 +112,25 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["failed"], ["europepmc"])
             self.assertNotIn("paid_search", extension.ALLOWED)
 
+    async def test_literature_can_follow_up_beyond_five_searches(self):
+        async def find(query, source, limit):
+            return dict(query=query, source=source, rows=[dict(identifier=query)])
+
+        queries = [f"migration navigation study {i}" for i in range(7)]
+        with patch.object(tools.setup_sd, "search", AsyncMock(side_effect=find)) as search:
+            for query in queries:
+                result = await self.call("search_literature", query=query)
+                self.assertNotIn("error", result)
+                self.assertTrue(result["saved"])
+            self.assertEqual(search.await_count, len(queries))
+            denied = await self.call("search_literature", query="password=1234")
+            self.assertIn("error", denied)
+            self.assertEqual(search.await_count, len(queries))
+        snapshot = extension.lab.literature_snapshot(self.turn["lookups"])
+        self.assertEqual([s["query"] for s in snapshot["searches"]], queries)
+        self.assertEqual([row["identifier"] for row in snapshot["rows"]], queries)
+        self.assertEqual(self.snap.value["branches"][0]["papers"]["query"], queries[-1])
+
     async def test_invalid_queries(self):
         with patch.object(tools.setup_sd, "search", AsyncMock()) as search:
             for args in (
@@ -154,10 +173,213 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
             self.assertIn("未连接", out["error"])
             self.assertEqual(calls, ["mcp.list", "mcp.show"])
 
+    async def test_shell_honours_host_permission_and_reuses_command(self):
+        self.ops.tool.check = AsyncMock()
+        self.ops.tool.call = AsyncMock(return_value=NS(text="real output", result=NS(success=True)))
+        for decision in ("deny", "ask"):
+            self.ops.tool.check.return_value = NS(decision=decision)
+            reply = await self.call("run_shell", command="pwd")
+            self.assertIn("error", reply)
+            self.ops.tool.call.assert_not_awaited()
+        self.ops.tool.check.return_value = NS(decision="allow")
+        reply = await self.call("run_shell", command="pwd")
+        self.assertTrue(reply["success"])
+        self.assertEqual(reply["output"], "real output")
+        self.ops.tool.check.assert_awaited_with("bash", {"command": "pwd"})
+        self.ops.tool.call.assert_awaited_once_with("bash", {"command": "pwd"})
+
+    async def test_shell_does_not_guess_unsupported_options_or_stale_approval(self):
+        self.ops.tool.check = AsyncMock()
+        self.ops.tool.call = AsyncMock()
+        for args in ({"command": ""}, {"command": "cmd", "cwd": ".."},
+                     {"scriptPath": "task.sh"}, {"command": "cmd", "background": True}):
+            self.assertIn("error", await self.call("run_shell", **args))
+        self.ops.tool.check.assert_not_awaited()
+
+        async def leave(*args):
+            self.host.inflight.clear()
+            return NS(decision="allow")
+        self.ops.tool.check.side_effect = leave
+        self.assertIn("error", await self.call("run_shell", command="pwd"))
+        self.ops.tool.call.assert_not_awaited()
+
+    def declaration(self, text="Report body"):
+        self.ops.tool.check = AsyncMock(return_value=NS(decision="allow"))
+        self.ops.session = NS(read_file=AsyncMock(return_value={
+            "status": "ready", "file": {"content": text, "size": len(text.encode()), "mimeType": "text/markdown"}
+        }))
+        self.turn.update(user_query="生成统计报告", trace=[dict(name="run_shell", id="c1", sha="a")])
+        return dict(path="outputs/analysis.md", name="analysis.md")
+
+    async def test_file_claims_attach_only_to_verified_report(self):
+        from package.plugins.research import memory, report_refs, source_claims
+
+        args = self.declaration("Salinity rose [sourcefile2].")
+        self.ops.tool.call = AsyncMock(return_value=NS(result=NS(success=True, data=dict(
+            file_path="/assets/a.csv", start_line=1, end_line=2, line_count=2,
+            content="     1\tindex,value\n     2\t1,2"))))
+        refs = dict(content="Salinity rose", cites_source_file_aliases={"sourcefile2": "id1"})
+        with patch.object(source_claims, "uploads", AsyncMock(return_value={"id1": "/assets/a.csv"})):
+            self.assertIn("error", await self.call("declare_claim", **refs))
+            result = await self.call("query_graph", query="a.csv")
+            self.assertEqual(result["hits"][0]["extra"]["file_id"], "id1")
+            self.ops.tool.check.return_value = NS(decision="ask")
+            self.assertEqual((await self.call("declare_claim", **refs))["error"], "host_permission_required")
+            self.ops.tool.call.assert_not_awaited()
+            self.ops.tool.check.return_value = NS(decision="allow")
+            self.assertEqual((await self.call("declare_claim", **refs))["status"], "pending_artifact")
+            self.assertFalse(self.snap.exists)
+            self.declaration("wrong [sourcefile1]")
+            self.assertIn("error", await tools.invoke(self.host, self.ops, "declare_artifact", args))
+            self.assertFalse(self.snap.exists)
+            self.declaration("Salinity rose [sourcefile2].")
+            receipt = await tools.invoke(self.host, self.ops, "declare_artifact", args)
+            self.assertEqual(receipt["version_id"], "version-2")
+            self.assertNotIn("file_claims", self.turn)
+            state = self.snap.value
+            source, report = state["versions"]
+            self.assertEqual(source["upload_id"], "id1")
+            ref, = report_refs.packet(state, report)["references"]
+            self.assertEqual((ref["label"], ref["filename"]), ("sourcefile2", "uploads/a.csv"))
+            self.assertEqual(ref["text"], "index,value\n1,2")
+            self.assertIn(["v2", "v1", "引用文件"], memory.project(state)["edges"])
+            source["text"] += "changed"
+            self.assertIn("error", report_refs.reader(state, report)["references"][0])
+
+    async def test_graph_reads_declared_origin(self):
+        from package.plugins.research import memory
+        args = self.declaration()
+        await tools.invoke(self.host, self.ops, "declare_artifact", args)
+        self.assertTrue(any(n["kind"] == "成果" for n in memory.project(self.snap.value)["nodes"]))
+
+    async def test_declare_artifact_and_revise(self):
+        import hashlib
+        args = self.declaration()
+        async def publish():
+            return await tools.invoke(self.host, self.ops, "declare_artifact", args)
+
+        receipt = await publish()
+        self.assertEqual(receipt["sha256"], hashlib.sha256(b"Report body").hexdigest())
+        self.assertFalse(receipt["unchanged"])
+        self.ops.tool.check.assert_awaited_once_with("read_file", {"file_path": args["path"]})
+        self.ops.session.read_file.assert_awaited_once_with(path=args["path"])
+        self.assertEqual(self.snap.value["versions"][0]["request_id"], "req")
+        self.assertEqual(self.snap.value["versions"][0]["tools"][0]["id"], "c1")
+        self.assertTrue((await publish())["unchanged"])
+        self.assertEqual(self.snap.version, 1)
+        self.turn["request_id"] = "r2"
+        self.declaration("Edited report")
+        self.assertIn("error", await publish())
+        args.update(artifact_id=receipt["artifact_id"], base_version_id="stale")
+        self.assertIn("error", await publish())
+        args.update(base_version_id=receipt["version_id"])
+        revised = await publish()
+        self.assertNotEqual(receipt["version_id"], revised["version_id"])
+        self.assertEqual(receipt["artifact_id"], revised["artifact_id"])
+        self.assertEqual([v["text"] for v in self.snap.value["versions"]], ["Report body", "Edited report"])
+        self.assertNotIn("sent", self.turn)
+
+    async def test_declaration_keeps_identity_when_history_is_trimmed(self):
+        from package.plugins.research import evidence, lab
+
+        with patch.object(lab, "VERSION_LIMIT", 1):
+            args = self.declaration()
+            first = await tools.invoke(self.host, self.ops, "declare_artifact", args)
+            self.turn["request_id"] = "second"
+            self.declaration("revised")
+            args.update(artifact_id=first["artifact_id"], base_version_id=first["version_id"])
+            latest = await tools.invoke(self.host, self.ops, "declare_artifact", args)
+            self.assertEqual(first["artifact_id"], latest["artifact_id"])
+            versions = self.snap.value["versions"]
+            self.assertEqual(len(versions), 1)
+            rows = [dict(checksum=latest["sha256"], path="research/v.md", objectPath="obj", size=7)]
+            item, = evidence._artifacts(versions, rows, "sid", "project", "title")
+            self.assertEqual(item["origin"], "llm_declared")
+            self.assertEqual(item["id"], first["artifact_id"])
+            self.assertEqual(item["versions"][0]["id"], latest["version_id"])
+            replay = await tools.invoke(self.host, self.ops, "declare_artifact", self.declaration("revised"))
+            self.assertEqual(replay["artifact_id"], first["artifact_id"])
+
+    async def test_resume_card_follows_only_own_committed_receipt(self):
+        self.turn.update(turn="turn", trace=[{"name": "read_file", "id": "call"}])
+        event = NS(event_input=NS(door="tool-result"))
+
+        async def observe(session="test", status="persisted", request="new", call="call"):
+            row = dict(event_type="chat.tool_result", request_id=request,
+                       tool_name="read_file", tool_call_id=call)
+            receipt = NS(status=status, session_id=session, history_record=row)
+            handler = AsyncMock(return_value=receipt)
+            self.assertIs(await self.host.result_request(event, self.ops, handler), receipt)
+            handler.assert_awaited_once_with(event)
+
+        await observe("another")
+        await observe(status="duplicate")
+        await observe(call="other")
+        self.assertEqual(extension.delivery_request(self.turn), "req")
+        await observe()
+        self.assertEqual(extension.delivery_request(self.turn), "new")
+        await observe(request="ambiguous")
+        self.assertEqual(extension.delivery_request(self.turn), "req")
+
+    async def test_resume_snapshot_stays_with_final_message(self):
+        await tools.invoke(self.host, self.ops, "declare_artifact", self.declaration())
+        self.turn.update(turn="turn", passive=True, ix=0, mode="off", result_requests={("run_shell", "c1"): "resumed"})
+        event = NS(event_input=NS(turn_id="turn", reason="completed", answer="done"))
+        with patch.object(output_files, "remember", AsyncMock(return_value=[])), \
+                patch.object(self.host, "repaint", AsyncMock()) as repaint:
+            await self.host.complete(event, self.ops, AsyncMock())
+        repaint.assert_awaited_once_with(self.ops, dict(request="resumed"))
+        self.assertEqual(extension.declared_versions(self.snap.value, "req"), [])
+        v, = extension.declared_versions(self.snap.value, "resumed")
+        self.assertEqual(v["request_id"], "req")
+        self.assertIn("snapshot_1", str(extension.reply_view(self.snap.value, "resumed")))
+
+    async def test_declared_reader_is_tied_to_verified_message(self):
+        await tools.invoke(self.host, self.ops, "declare_artifact", self.declaration())
+        state = self.snap.value
+        self.assertEqual(extension.declared_versions(state, "other"), [])
+        self.assertEqual(len(extension.declared_versions(state, "req")), 1)
+        shown = str(extension.reply_view(state, "req", {"id": "outputs/analysis.md"}))
+        self.assertEqual(shown.count("snapshot_1"), 1)
+        self.assertNotIn("out_id", shown)
+        self.assertNotIn("snapshot_1", str(extension.reply_view(state, "other")))
+        state["versions"][0]["text"] = "stale"
+        self.assertEqual(extension.declared_versions(state, "req"), [])
+
+    async def test_declaration_rejects_nonworkspace_inputs(self):
+        self.declaration()
+        for path in ("", ".", "/abs.md", "../draft.md", "docs/../out.md", "d//a.md",
+                     ".env.md", "b.exe", "x.md\x00", "C:/tmp/file.md"):
+            self.assertIn("error", await self.call("declare_artifact", path=path))
+        self.ops.tool.check.assert_not_awaited()
+        self.ops.session.read_file.assert_not_awaited()
+        self.assertFalse(self.snap.exists)
+
+    async def test_declaration_rechecks_permission_and_live_turn(self):
+        self.declaration()
+        for permission in ("ask", "deny"):
+            self.ops.tool.check.return_value = NS(decision=permission)
+            self.assertIn("error", await self.call("declare_artifact", path="x.md"))
+        self.ops.session.read_file.assert_not_awaited()
+        async def switch(**kw):
+            self.host.inflight.clear()
+            return {"status": "ready", "file": {"content": "old"}}
+        self.ops.tool.check.return_value = NS(decision="allow")
+        self.ops.session.read_file.side_effect = switch
+        self.assertEqual((await self.call("declare_artifact", path="x.md"))["error"], "inactive_tool_context")
+        self.assertFalse(self.snap.exists)
+
+    async def test_declaration_rejects_empty_or_oversize_content(self):
+        for text in (" ", "a" * 50001):
+            self.declaration(text)
+            self.assertIn("error", await self.call("declare_artifact", path="x.md"))
+        self.assertFalse(self.snap.exists)
+
     async def test_native_cards(self):
         await tools.register(self.ops)
         cards = [v.args[0].card for v in self.ops.tool.register.await_args_list]
-        self.assertEqual(len(cards), 8)
+        self.assertEqual(len(cards), 12)
+        self.assertIn("declare_artifact", {c.name for c in cards})
         self.assertIn("get_report_sources", {c.name for c in cards})
         self.assertEqual({c.name for c in cards}, tools.NAMES)
         for c in cards:
@@ -384,6 +606,8 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
             samplePath="data.txt",
         )
         self.assertEqual(a["status"], "queued")
+        self.assertEqual(self.snap.value["design"]["queuedRequest"], "req")
+        self.assertIn("已提交", a["note"])
         self.assertEqual((await self.call("get_evolve_run"))["runId"], a["runId"])
         self.assertIn(
             "error",
@@ -541,6 +765,79 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
                     await self.host.handle(NS(event_input=inp), self.ops, AsyncMock(return_value=NS(accepted=True)))
                 self.assertNotIn("preview_link", self.snap.value)
                 self.assertEqual(self.snap.value["reader"], {"output": path})
+
+    def arm_tree(self):
+        state = extension.unpack(NS(exists=False))
+        state.update(mode="tree", width=1, template="水处理材料")
+        self.assertFalse(extension.update(state, "it_arm", None))
+        extension.update(state, "it_edit", None)
+        self.assertIn("确认参数，发送后运行", str(extension.view(extension.BAR, state)))
+        self.assertTrue(extension.update(state, "it_arm", None))
+        self.assertIn("取消自动运行", str(extension.view(extension.BAR, state)))
+        return state
+
+    def test_tree_confirmation_invalidated(self):
+        for key, value in [("pick_off", None), ("it_width", "2"), ("it_disarm", None),
+                           ("it_edit", None)]:
+            state = self.arm_tree()
+            extension.update(state, key, value)
+            self.assertFalse(extension.confirmed_tree(state))
+        state = self.arm_tree()
+        state["tree_submission"]["at"] -= 301
+        self.assertFalse(extension.confirmed_tree(state))
+
+    async def send_armed(self, text):
+        sid = self.host.sid(self.ops)
+        self.ops.ui = NS(render=AsyncMock())
+        await self.ops.state.set(None, self.arm_tree(), expected_version=self.snap.version)
+        self.host.requests[sid] = ("req", extension.time.monotonic())
+        msg = dict(type="user input", origin_kind="external_user_authored", source="webui", content=text)
+        event = NS(event_input=NS(turn_id="t", index=1, text="你收到一条消息：\n"+json.dumps(msg)))
+        await self.host.start(event, self.ops, AsyncMock())
+        self.assertNotIn("tree_submission", self.snap.value)
+        return self.host.inflight[sid]
+
+    async def test_explicit_parameter_approval_runs_one_identified_study(self):
+        topic = "Skip literature retrieval. Explore material costs."
+        turn = await self.send_armed("/idea-tree "+topic)
+        self.assertEqual(turn["prepared_tree"], (0,topic))
+        self.assertEqual(turn["tree_config"]["width"], 1)
+        with patch.object(assist, "session_model", AsyncMock(return_value="m")):
+            result = await self.call("create_idea_research", objective="material costs", materials="")
+        self.assertEqual(result["status"], "queued")
+        saved = self.snap.value["branches"][0]["research"]
+        self.assertEqual(saved["id"], turn["confirmed_tree_id"])
+        self.assertEqual(saved["objective"], topic)
+        self.assertEqual(saved["settings"]["maxRounds"], 2)
+        finished = NS(event_input=NS(turn_id="t", answer="已提交", reason="completed"))
+        with patch.object(self.host, "run_study", AsyncMock()) as run:
+            await self.host.complete(finished, self.ops, AsyncMock())
+            run.assert_awaited_once()
+            self.assertEqual(run.await_args.args[-1], "all")
+
+    async def test_armed_does_not_convert_normal_chat_to_approval(self):
+        for text in ("你好", "研究树：比较材料", "/idea-tree 不要运行，只讨论材料"):
+            turn = await self.send_armed(text)
+            self.assertIsNone(turn.get("tree_config"))
+            self.assertNotIn("confirmed_tree_id", turn)
+
+    async def test_skip_lookup_survives_rephrased_tool_input(self):
+        state = extension.unpack(self.snap)
+        objective = "Skip literature retrieval. Explore a material."
+        tools.conversation.prepare(state, "/idea-tree " + objective, [])
+        self.assertFalse(extension.offer_lookup(state))
+        self.turn.update(prepared_tree=(0, objective), tree_searches=[{"query": "stale"}])
+        await self.ops.state.set(None, state, 0)
+        with patch.object(tools.setup_sd, "search", AsyncMock()) as search:
+            result = await self.call("search_literature", query="material")
+            self.assertIn("error", result)
+            search.assert_not_awaited()
+        with patch.object(assist, "session_model", AsyncMock(return_value="m")):
+            await self.call("create_idea_research", objective="Explore a material.")
+        research = self.snap.value["branches"][0]["research"]
+        self.assertEqual(research["objective"], objective)
+        materials = json.loads(research["materials"])
+        self.assertFalse(materials.get("lookup") or materials.get("retrieved"))
 
     async def test_same_turn_lookups_freeze_only_with_prepared_tree(self):
         state = extension.unpack(self.snap)

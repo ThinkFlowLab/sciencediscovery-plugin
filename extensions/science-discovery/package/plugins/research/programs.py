@@ -9,6 +9,24 @@ class ExperimentError(ValueError):
     pass
 
 
+class OversizedCandidate(ExperimentError):
+    """Discard only this generation. Its usage still counts toward the budget."""
+
+
+MAX_PROGRAM_BYTES = 12_000
+MAX_PROGRAM_REPLY = 64_000
+
+
+def program_reply(reply):
+    """Measure the complete source inside a single Markdown wrapper, never a prefix."""
+    if len(reply.encode()) <= MAX_PROGRAM_BYTES:
+        return reply
+    match = re.fullmatch(r"```(?:python|py)?[ \t]*\r?\n(.*)\r?\n```", reply.strip(), re.S | re.I)
+    if match and "```" not in match[1] and len(match[1].encode()) <= MAX_PROGRAM_BYTES:
+        return reply
+    raise OversizedCandidate("候选代码超过 12,000 字节。")
+
+
 class BudgetExhausted(ExperimentError):
     """The next generation was not submitted. No candidate was attempted."""
 
@@ -61,15 +79,20 @@ def budget(d):
     return dict(
         maxTokensPerCall=EXTENDED[d["algorithm"]] if extended else 16_000,
         modelTimeoutSeconds=900 if extended else 120,
-        timeoutSeconds=7200 if extended else 1200,
+        timeoutSeconds=7200 if extended or (d.get("generation") and not d.get("local")) else 1200,
         maxTokens=total,
     )
 
 
 def model_options(d):
-    if d.get("kind") == "program" and d.get("extended") and not d.get("local"):
-        return dict(program=True, limits=budget(d))
-    return dict(program=d.get("kind") == "program")
+    opts = dict(program=d.get("kind") == "program")
+    if opts["program"] and d.get("extended") and not d.get("local"):
+        opts["limits"] = budget(d)
+    if opts["program"] and d.get("generation") and not d.get("local"):
+        opts["generation"] = d["generation"]
+    if d.get("writerRoute") and not d.get("local"):
+        opts["writer"] = d["writerRoute"]
+    return opts
 
 
 def path(name, suffix):
@@ -228,8 +251,10 @@ def parse_manifest(src):
         dataset = m.get("mode") == "dataset_metric"
         fields = "objective baseline candidates metric direction expansions workers mode "
         gated = m.get("mode") == "test_gate"
-        fields += "entrypointPath frozenGlobs testCmd caseSplit" if gated else "datasetPath targetColumn split normalize" if dataset else "evaluator range allowedImports"
+        fields += "entrypointPath frozenGlobs testCmd caseSplit" if gated else "datasetPath targetColumn split normalize" if dataset else "evaluator range allowedImports split"
         import_rules(m)
+        if not dataset and not gated:
+            split_rules(m)
         if set(m) - set(fields.split()) or m.get("mode", "custom_script") not in ("custom_script", "dataset_metric", "test_gate"):
             raise ValueError
         if dataset:
@@ -286,6 +311,7 @@ async def load(ops, name):
     ]
     meta = dict(
         **import_rules(m),
+        **(split_rules(m) if m.get("mode", "custom_script") == "custom_script" else {}),
         input=name,
         objective=m["objective"],
         rounds=rounds, workers=workers,
@@ -324,7 +350,7 @@ async def frozen(ops, d):
         from . import design
         return design.frozen(d)
     meta, data = await load(ops, d["input"])
-    if (d.get("allowedImports") != meta.get("allowedImports")
+    if (d.get("split") != meta.get("split") or d.get("allowedImports") != meta.get("allowedImports")
             or d["hashes"] != meta["hashes"] or d.get("dataset") != meta.get("dataset")
             or d.get("testGate") != meta.get("testGate")):
         raise ExperimentError("实验文件已变化，请重新发送实验清单并确认。")
@@ -351,13 +377,59 @@ def capability():
     return cap
 
 
+# Positional slots are permuted by the upstream engine exactly once.
+# Old drafts and manifests without a split keep their original scorecard.
+_LEGACY = dict(rolloutShards=4, gateShards=4, testShards=2, seed=0, shardRows=0)
+TUTORIAL = dict(rolloutShards=6, gateShards=12, testShards=6, seed=0, shardRows=1)
+SPLIT_LIMITS = {"rolloutShards": (4, 64), "gateShards": (8, 64), "testShards": (0, 64),
+                "seed": (0, 2**31), "shardRows": (1, 100000)}
+SPLIT_SCHEMA = dict(type="object", additionalProperties=False, required=list(SPLIT_LIMITS),
+                    properties={**{k: dict(type="integer", minimum=lo, maximum=hi)
+                                   for k, (lo, hi) in SPLIT_LIMITS.items()},
+                                "trainRows": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]}})
+
+
+def split_rules(plan):
+    if "split" not in plan:
+        return {}
+    s = plan["split"]
+    if (not isinstance(s, dict) or s.keys() - SPLIT_SCHEMA["properties"].keys()
+            or any(type(s.get(k)) is not int or not lo <= s[k] <= hi
+                   for k, (lo, hi) in SPLIT_LIMITS.items())
+            or s["gateShards"] < s["rolloutShards"]
+            or (s.get("trainRows") is not None and
+                (type(s["trainRows"]) is not int or s["trainRows"] < 1))):
+        raise ExperimentError("请核对 split。探索 4–64 片，复评 8–64 片且不少于探索，测试 0–64 片，需指定 seed 和 shardRows。")
+    return {"split": dict(s)}
+
+
+def script_split(plan):
+    return split_rules(plan).get("split", _LEGACY.copy())
+
+
+def script_slots(plan, role):
+    s = script_split(plan)
+    start = s["rolloutShards"]
+    if role == "test":
+        start += s["gateShards"]
+    elif role != "gate":
+        raise ValueError(role)
+    return range(start, start + s[role + "Shards"])
+
+
+def script_cases(plan, slots):
+    from .sciencediscovery_evolve.shard_roles import cases_for, total_slots
+    part = script_split(plan)
+    return cases_for(slots, total_slots(part), part["seed"])
+
+
 def card(d, script):
     measure = dict(
         **import_rules(d),
         kind="custom_script",
         scriptCas="sha256:" + lab.digest(script),
         timeoutSeconds=8,
-        split=dict(gateShards=4, rolloutShards=4, testShards=2, seed=0, shardRows=0),
+        split=script_split(d),
     )
     c = dict(
         schemaVersion=1,
@@ -452,7 +524,7 @@ def evaluator_problem(message):
 
 
 def measure(d, code, script, slots, stop=None):
-    from .sciencediscovery_evolve.script_domain import ScriptError, _run_evaluator, cases_for
+    from .sciencediscovery_evolve.script_domain import ScriptError, _run_evaluator
 
     if stop and stop():
         raise InterruptedError
@@ -464,7 +536,7 @@ def measure(d, code, script, slots, stop=None):
         response = _run_evaluator(
             code,
             script,
-            cases_for(slots, 10, 0),
+            script_cases(d, slots),
             capability=capability(),
             timeout=8,
             should_stop=stop,
@@ -488,7 +560,7 @@ def probe(d, data):
         from . import gates
         return gates.probe(d, data)
     baseline, script = data[:2]
-    gate = range(4, 8)
+    gate = script_slots(d, "gate")
     if d.get("dataset"):
         from . import datasets
         gate = datasets.indices(d["dataset"]["split"], "gate")
@@ -557,8 +629,13 @@ def _describe(d):
             return (f"{d['probe']['backend']} · 两次基线 {metric}，实测 {d['probe']['value']:.6g}。无效候选已拒绝。"
                     f"探索 {part['rolloutShards']} 片 · 复评 {part['gateShards']} 片 · 留出 {part['testShards']} 片，"
                     f"每片 {part['shardRows']} 行。")
-        return f"{d['probe']['backend']} · 两次基线复评 {metric}，实测 {d['probe']['value']:.6g}。无效候选已拒绝。探索、复评、测试各分配 4、4、2 个分片，具体划分由评估器实现。"
+        part = script_split(d)
+        return f"{d['probe']['backend']} · 两次基线复评 {metric}，实测 {d['probe']['value']:.6g}。无效候选已拒绝。探索、复评、测试各分配 {part['rolloutShards']}、{part['gateShards']}、{part['testShards']} 个分片，种子 {part['seed']}。"
     limits = budget(d)
+    policy = d.get("generation") or {}
+    level = policy.get("reasoningLevel")
+    label = {"off": "关闭", "on": "开启", "minimal": "最低", "low": "低", "medium": "中", "high": "高",
+             "xhigh": "很高", "max": "最高"}.get(level, "服务商默认")
     return (
         f"{d['algorithm']} · 最多 {d['rounds']} 次扩展 · {d.get('workers', 1)} 个工作器。"
         + worker_hint(d["rounds"], d.get("workers", 1))
@@ -567,7 +644,7 @@ def _describe(d):
             if d["local"]
             else (
                 f"将任务、代码和评估反馈交给 {d['model']}，最多 {d['rounds']} 次额外生成请求。"
-                f"每次输出上限 {limits['maxTokensPerCall']:,} token（含推理），"
+                f"推理设置：{label}。{policy.get('note', '')}每次输出上限 {limits['maxTokensPerCall']:,} token（含推理），"
                 f"最长 {limits['modelTimeoutSeconds']} 秒。总预算 {limits['maxTokens']:,} token，"
                 f"{limits['timeoutSeconds']//60} 分钟。"
                 + ("余额不足下一批预留时停止生成，保留有效候选做独立测试。"
@@ -618,6 +695,32 @@ def writer_goal(d):
     if isinstance(contract, str) and contract:
         goal = goal.removesuffix("\n" + contract)
     return goal
+
+
+def unscored_sources(events, nodes, store, rid):
+    """Copy rejected programs before the engine deletes its temporary store.
+
+    Keep these separate from scored nodes, exports and model-facing results.
+    A missing or mismatched source must remain visibly unavailable.
+    """
+    result = []
+    for record in events:
+        event = record["event"]
+        if event["type"] != "expanded" or event.get("nodeIndex") in nodes:
+            continue
+        digest = event.get("codeHash")
+        if not isinstance(digest, str) or not re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", digest):
+            continue
+        sha = digest.removeprefix("sha256:")
+        entry = dict(index=event["nodeIndex"], parent=event.get("parentIndex"), sha=sha)
+        try:
+            source = store.get(rid, digest)
+        except (OSError, UnicodeError):
+            source = None
+        if source and source.strip() and lab.digest(source) == sha:
+            entry["text"] = source
+        result.append(entry)
+    return result
 
 
 def run(d, data, generate, publish, cancel):
@@ -674,10 +777,11 @@ def run(d, data, generate, publish, cancel):
     gate = Gate()
     count = 0
     allocation = threading.Lock()
+    oversized = 0
 
     def factory(spec, sink, stop):
         def mutate(prompt, *args, **kwargs):
-            nonlocal count
+            nonlocal count, oversized
             with allocation:
                 if gate.cause == BUDGET and not cancel.is_set():
                     if len(args) >= 3:
@@ -699,14 +803,19 @@ def run(d, data, generate, publish, cancel):
                 instruction = ("SD_PROGRAM 只返回完整 Python 代码块。实现 train_and_predict(train_path, test_path)，"
                                "只读这两份 CSV，以训练集的 " + d["dataset"]["targetColumn"] +
                                " 为目标。测试表不含目标列，按行返回等长的有限数值预测列表。禁止联网和访问其他文件。")
-            instruction += import_label(d)
+            instruction += "完整源码不得超过 12000 个 UTF-8 字节，只返回一个 Python 代码块。" + import_label(d)
             if d.get("concise_retry"):
                 instruction += (
                     "上次输出被截断。本轮仅对父候选作一个小改动，保留全部必要接口。"
                     "不展开推导或穷举，只返回完整可运行代码，不附解释。"
                 )
             try:
-                reply = generate(prompt, instruction)
+                return program_reply(generate(prompt, instruction))
+            except OversizedCandidate:
+                # Return no program to the engine, never a partial or replacement candidate.
+                with allocation:
+                    oversized += 1
+                return ""
             except BudgetExhausted:
                 with allocation:
                     count -= 1
@@ -714,19 +823,17 @@ def run(d, data, generate, publish, cancel):
                 if len(args) >= 3:
                     args[2](gate.reason)
                 return ""
-            if len(reply.encode()) > 12000:
-                raise ExperimentError("候选过长。")
-            return reply
 
         return mutate
 
     engine = engines.load(d["algorithm"])
     nodes = {}
     end = {}
+    events = []
     failure = None
     with tempfile.TemporaryDirectory(prefix="sd-run-") as tmp:
         store = CandidateStore(Path(tmp))
-        test_slots = [8, 9]
+        test_slots = script_slots(d, "test")
         if d.get("testGate"):
             from dataclasses import replace
             from . import gates
@@ -744,6 +851,13 @@ def run(d, data, generate, publish, cancel):
         def emit(e):
             nonlocal failure
             k = e["type"]
+            # Persist only structured engine observations. Logs and evaluator text
+            # are untrusted, and must not be forwarded to other sessions or a model.
+            if k in ("seeded", "expanded", "evaluated", "merged", "search_finished"):
+                keys = ("type", "nodeIndex", "parentIndex", "baselineScore", "codeHash",
+                        "valid", "score", "gateScore", "rolloutScore", "accepted", "status",
+                        "bestNodeIndex", "bestTestScore", "candidates", "stopReason", "expansionsPlanned")
+                events.append({"event": {key: e[key] for key in keys if key in e}})
             n = e.get("nodeIndex")
             if k == "log":
                 # SD's OpenEvolve engine catches ScriptError and emits a warning.
@@ -787,12 +901,15 @@ def run(d, data, generate, publish, cancel):
             )
         except ScriptError as exc:
             failure = evaluator_problem(str(exc))
+        unscored = unscored_sources(events, nodes, store, rid)
     chosen = end.get("bestNodeIndex")
     if cancel.is_set():
         raise InterruptedError
     if failure and end.get("status") != "succeeded":
         stage = f"第 {count} 次扩展中断" if count else "基线评估中断"
         raise ExperimentError(f"{stage}。{failure}")
+    if oversized and len(nodes) <= 1:
+        raise ExperimentError(f"未得到可计分的新候选。其中 {oversized} 份回复超过 12,000 字节，请简化实现后重试。")
     if rejected and len(nodes) <= 1:
         raise ExperimentError("未得到可计分的新候选。导入检查未通过 · " + next(iter(rejected.values()))["reason"] + "。请调整候选后重试。")
     exhausted = gate.cause == BUDGET
@@ -808,6 +925,10 @@ def run(d, data, generate, publish, cancel):
     if d.get("testGate"):
         pair = gates.verify(d, baseline, script, nodes, chosen, cancel.is_set)
         extra.update(testGate=d["testGate"], gateCheck=pair)
+    if not extra and not test_slots:
+        # With zero holdout shards report a second gate measurement, never a test score.
+        extra["gateCheck"] = [measure(d, nodes[n]["text"], script, script_slots(d, "gate"),
+                                      cancel.is_set) for n in (0, chosen)]
     for n in ([] if extra else dict.fromkeys([0, chosen])):
         try:
             nodes[n]["test"] = measure(d, nodes[n]["text"], script, test_slots, cancel.is_set)
@@ -817,6 +938,10 @@ def run(d, data, generate, publish, cancel):
     return dict(
         **import_rules(d),
         **({"importRejections": [rejected[key] for key in sorted(rejected)]} if rejected else {}),
+        **({"oversizedReplies": oversized} if oversized else {}),
+        **split_rules(d), engineEvents=events,
+        **({"unscoredSources": unscored} if unscored else {}),
+        searchStatus="budget_exhausted" if exhausted else end["status"],
         attempts=count, workers=workers, executionMode=mode,
         id=rid,
         method="puct" if d["algorithm"] == "puct" else "open",

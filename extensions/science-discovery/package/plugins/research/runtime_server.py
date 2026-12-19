@@ -47,6 +47,8 @@ class Run:
         self.pulse.set()
         try:
             ans = await asyncio.wait_for(future, self.model_timeout + 18)
+            if ans.get("oversized") is True:
+                raise programs.OversizedCandidate("候选代码超过 12,000 字节。")
             if ans.get("budgetExhausted") is True:
                 raise programs.BudgetExhausted("剩余预算不足一次完整生成。")
             return SimpleNamespace(

@@ -1,5 +1,7 @@
 # ScienceDiscovery Desktop 功能对齐目标
 
+[原版 CI 用例与插件验收目标](CI-E2E.md)
+
 在未经改动的 WorkSwarm 0.2.11.beta1 上安装一个系统扩展，用户能从原生会话完成原版 SD 的科研工作。对照 [原版桌面端 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop) 和[核心工作流](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core)。插件起点为 [0.9.54 的实测记录](VERIFICATION.md)。这是行为对照基线，不改变仓库已有的文件来源锁定。
 
 ## 第一条贯通验收

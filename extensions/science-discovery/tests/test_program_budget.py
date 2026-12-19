@@ -11,6 +11,33 @@ from package.plugins.research import experiment, extension, programs, runtime_cl
 
 
 class ProgramBudget(unittest.IsolatedAsyncioTestCase):
+    def test_merge_only_relaxes_budget_stop_and_restores_gate_on_failure(self):
+        from dataclasses import dataclass
+        from package.plugins.research.sciencediscovery_evolve import cancellation as c
+        from package.plugins.research.sciencediscovery_evolve.puct_engine import _merge_domain
+
+        @dataclass(frozen=True)
+        class Domain:
+            evaluate: object
+
+        for cause in (c.BUDGET, c.DISCONNECT, c.USER, c.WALL_CLOCK, "unknown"):
+            with self.subTest(cause=cause):
+                gate = c.StopGate()
+                observed = []
+
+                def evaluate(code, shards):
+                    observed.append((code, shards, gate(), gate.is_set()))
+                    raise ValueError
+
+                original = Domain(evaluate)
+                aggregator = _merge_domain(original, gate)
+                gate.stop(cause=cause)
+                with self.assertRaises(ValueError):
+                    aggregator.evaluate("code", (2, 3))
+                self.assertEqual(observed, [("code", (2, 3), cause != c.BUDGET, True)])
+                self.assertTrue(gate())
+                self.assertIs(original.evaluate, evaluate)
+
     def test_engine_event_preserves_finite_submicro_measurements(self):
         from package.plugins.research.sciencediscovery_evolve import events
         raw = {"mae": 1.0443295114098694e-08, "bad": float("inf")}
@@ -201,6 +228,41 @@ class ProgramBudget(unittest.IsolatedAsyncioTestCase):
         await experiment.forward(d, None)
         self.assertEqual((d["workers"], d["rounds"], d["status"]), (8, 40, "running"))
 
+    def test_program_size_is_utf8_source_not_markdown(self):
+        source = "中" * 4000
+        wrapped = "```python\n" + source + "\n```"
+        self.assertEqual(programs.program_reply(wrapped), wrapped)
+        for over in (source + "a", wrapped + "\nextra", "```python\n" + source + "a\n```"):
+            with self.assertRaises(programs.OversizedCandidate):
+                programs.program_reply(over)
+
+    async def test_oversized_batch_member_does_not_discard_others_or_hide_usage(self):
+        from types import SimpleNamespace
+
+        async def stream(messages):
+            yield SimpleNamespace(content="x" * messages[0], finish_reason="stop")
+            yield SimpleNamespace(usage_metadata={"total_tokens": 11}, finish_reason="null")
+
+        @asynccontextmanager
+        async def channel(*args):
+            yield object()
+
+        rpc = AsyncMock(side_effect=[
+            dict(status="running", requests={"a": [64001], "b": [12001], "c": [4], "d": [7]}),
+            dict(status="done", result=dict(runtimeVersion=rt.engines.VERSION)),
+        ])
+        plan = dict(kind="program", rounds=16, workers=4, algorithm="puct", extended=True)
+        with patch.object(rt, "transport", channel), patch.object(
+            rt, "submit", AsyncMock(return_value=dict(job="one"))
+        ), patch.object(rt, "call", rpc):
+            result = await rt.run_job("evolve_run", dict(plan=plan), SimpleNamespace(stream=stream),
+                                      AsyncMock(), threading.Event())
+        self.assertEqual(result["modelTokens"], 44)
+        self.assertEqual(rpc.await_args.kwargs["replies"], {
+            "a": dict(oversized=True, tokens=11), "b": dict(oversized=True, tokens=11),
+            "c": dict(content="xxxx", tokens=11), "d": dict(content="xxxxxxx", tokens=11),
+        })
+
     async def test_split_batch_reserves_two_slots(self):
         events = [dict(status="running", requests={key: []}) for key in "abcd"]
         events.append(dict(status="done", result={"stop": "budget_exhausted", "runtimeVersion": rt.engines.VERSION}))
@@ -217,6 +279,8 @@ class ProgramBudget(unittest.IsolatedAsyncioTestCase):
                                       AsyncMock(), threading.Event())
         self.assertEqual(answer.await_count, 2)
         self.assertEqual(result["modelTokens"], 6)
+        expected = dict(slots=2, perCall=16000, required=32000, remaining=31994)
+        self.assertEqual(experiment.search_summary(result)["blockedReservation"], expected)
         self.assertEqual(rpc.await_args.kwargs["replies"], {"d": {"budgetExhausted": True}})
 
 

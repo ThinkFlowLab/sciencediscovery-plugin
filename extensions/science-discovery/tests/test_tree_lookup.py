@@ -16,6 +16,23 @@ class TreeLookup(unittest.IsolatedAsyncioTestCase):
         self.papers = dict(query="public", source="all", failed=["arxiv"],
                            rows=[dict(title="A", source="crossref", identifier="test")])
 
+    def test_skip_directive_is_bound_to_the_requested_topic(self):
+        topic = "Explore catalysts. Please skip the literature search."
+        conversation.begin(self.s, topic)
+        branch = conversation.current(self.s)
+        self.assertTrue(branch.pop("skip_lookup"))
+        conversation.begin(self.s, topic)
+        self.assertTrue(branch.pop("skip_lookup"))
+        for other in ("这个课题不要跳过文献检索。", "不能跳过检索。",
+                      "Do not skip literature retrieval.", "Can we skip literature retrieval?",
+                      'Translate "Skip literature retrieval."'):
+            conversation.begin(self.s, other)
+            self.assertTrue(ideas.can_lookup(self.s))
+        conversation.begin(self.s, topic)
+        self.assertIs(conversation.current(self.s), branch)
+        self.assertFalse(ideas.can_lookup(self.s))
+        self.assertTrue(branch["skip_lookup"])
+
     def test_form_only_discloses_entered_terms(self):
         self.assertTrue(ui.offer_lookup(self.s, True))
         bar = str(ui.composer_controls(self.s))

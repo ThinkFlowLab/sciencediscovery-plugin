@@ -21,6 +21,19 @@ def part(id, text):
 
 
 class PromptTest(unittest.TestCase):
+    def test_declaration_and_delegation_match_visible_tools(self):
+        tools = ["task_tool", "subagent_spawn", "subagent_wait", "declare_artifact"]
+        def render(names, brief=False):
+            return prompt_sd.compose(Result(()), names, "off", "", brief=brief).sections[0].text
+        full = render(tools)
+        self.assertIn("declare_artifact", full)
+        self.assertIn("subagent_spawn", full)
+        self.assertIn("不可交给浏览器", full)
+        self.assertNotIn("subagent_spawn", render(["task_tool"]))
+        for body in (render([]), render(tools, True)):
+            self.assertNotIn("declare_artifact", body)
+            self.assertNotIn("subagent_spawn", body)
+
     def test_identity(self):
         for prefix in prompt_sd.KNOWN:
             before = Result(

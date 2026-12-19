@@ -122,6 +122,22 @@ def _rollout_budget(expansions: int) -> int:
     return max(1, int(expansions)) * 5
 
 
+def _merge_domain(domain, should_stop):
+    """Finish local scoring of programs submitted before a sibling hit the token cap."""
+    from dataclasses import replace
+
+    def evaluate(code, shards):
+        # Only the synchronous aggregator uses this copy. Workers, repair calls
+        # and further selections still see a stopped gate. The adapter's Gate
+        # continues to check user cancellation inside a relaxed evaluation.
+        if should_stop() and stop_allows_finalization(should_stop):
+            with relax_stop(should_stop):
+                return domain.evaluate(code, shards)
+        return domain.evaluate(code, shards)
+
+    return replace(domain, evaluate=evaluate)
+
+
 class _Refusal(RuntimeError):
     """A run-level fault: the search cannot start, or cannot mean anything."""
 
@@ -354,9 +370,12 @@ class PuctEngine:
         )
 
         def factory(ledger: Any, verifier: Any, audit: Any, config: Any, policy: Any) -> Any:
+            merge_domain = domain
+            if spec.options.get("probed_script") and _mode(spec) == "sync":
+                merge_domain = _merge_domain(domain, should_stop)
             aggregator = PuctTreeAggregator(
                 ledger, verifier, tree, config, policy,
-                domain=domain, artifact_id=artifact_id, on_event=reporter.on_event,
+                domain=merge_domain, artifact_id=artifact_id, on_event=reporter.on_event,
             )
             # Seeded here so the root's numbers are what everything after is
             # normalised against — the domain's baseline is empty until now.
@@ -514,6 +533,10 @@ class PuctEngine:
                 # say.
                 lambda reason: reporter.note_cancelled(iteration, reason),
             )
+            if should_stop() and spec.options.get("probed_script") and _mode(spec) == "sync":
+                # A denied repair can stop the run inside complete(). Do not
+                # create a further wave of empty nodes to rediscover the stop.
+                tree.candidate_limit = 0
             # A prompt or an abstract has no module docstring and may arrive
             # unfenced; reading it with the program parser would discard it.
             code, summary = (extract_text(reply) if _mode_of(spec) == "llm_judge"

@@ -81,6 +81,9 @@ def skill_plan(directory, catalog):
 _EVOLVE_PRE_208 = "6625e64c9bddfe1767ce572d0a629bda195bb00147e60946acc85bc48dbbda13"
 
 
+_PRE_218 = {'evolve-design': '5e49afaedd33d5511168bf13055d3e9fad1bc733dbc320f74d67404e289b3853', 'idea-tree-team': '8d0213a1d565b71096f8504cfc545b97d0027061ea20a00c947d8361594ae6a5'}
+
+
 def native_skill(name, info):
     """Match only the adapter we imported, including previous package versions."""
     if not re.fullmatch("[a-z][a-z0-9-]*", name) or not (
@@ -101,6 +104,11 @@ def native_skill(name, info):
         body = path.read_text(encoding="utf-8").split("---", 2)[-1].strip()
         installed = (info.get("content") or "").strip()
         if body and body == installed:
+            return True
+        if (name == "evolve-design" and 218 <= int(version.split(".")[-1]) <= 220
+                and hashlib.sha256(installed.encode("utf-8")).hexdigest() == "5696c1a63f23724081221314ecfd123780f6aaf8ee7eb4ee307e033e4100f1e5"):
+            return True
+        if int(version.split(".")[-1]) <= 217 and _PRE_218.get(name) == hashlib.sha256(installed.encode("utf-8")).hexdigest():
             return True
         return (name == "evolve-design" and 80 <= int(version.split(".")[-1]) <= 207
                 and hashlib.sha256(installed.encode("utf-8")).hexdigest() == _EVOLVE_PRE_208)
