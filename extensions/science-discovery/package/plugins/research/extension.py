@@ -7,7 +7,7 @@ import threading
 
 from . import prompt_sd, runtime_client, artifacts, agent_tools, output_files
 from . import lab, diagram, setup_sd, structures, assist, composer
-from . import recovery, quick_review, sd_runner
+from . import recovery, quick_review, sd_runner, reviewer
 import asyncio, uuid, logging, time, math
 import json
 import re
@@ -1636,6 +1636,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
             ),
             tabs,
             column(*details),
+            reviewer_section(state, v),
         )
     if page == "evolve":
         d = state.get("design")
@@ -3098,6 +3099,157 @@ def declared_versions(state, request_id):
             and lab.digest(v["text"]) == v.get("sha")]
 
 
+def _reviewer_live(state, result):
+    return bool(
+        isinstance(result, dict)
+        and result.get("id") in (state.get("_reviewer_live") or ())
+    )
+
+
+def _reviewer_status(result):
+    if not result:
+        return tag("未审查", "default")
+    status = result.get("status")
+    if status == "running":
+        return tag("审查中", "processing")
+    if status == "completed":
+        color = {
+            "ACCEPT_AND_PROCEED": "success",
+            "REVISE_AND_RETRY": "warning",
+            "INCONCLUSIVE": "default",
+        }.get(result.get("decision"), "default")
+        label = reviewer.DECISIONS.get(result.get("decision"), "已完成")
+        return tag(label, color)
+    if status == "failed":
+        return tag("失败", "error")
+    if status == "interrupted":
+        return tag("已中断", "warning")
+    if status == "stale":
+        return tag("已过期", "warning")
+    return tag("未审查", "default")
+
+
+def _reviewer_level(result):
+    if not isinstance(result, dict):
+        return ""
+    return reviewer.LEVELS.get(result.get("level"), {}).get("label", result.get("level") or "")
+
+
+def _reviewer_body(result, compact=False):
+    if not result:
+        return [muted("尚未审查。")]
+    status = result.get("status")
+    if status == "running":
+        model = result.get("model") or "会话模型"
+        return [muted(f"正在{_reviewer_level(result)}审查 · {model}")]
+    if status == "failed":
+        return [muted("本次审查失败：" + str(result.get("error") or "请稍后重试。"))]
+    if status == "interrupted":
+        return [muted("上次审查已中断，可重新运行。")]
+    if status == "stale":
+        return [muted("版本内容已变化，该结果已过期，不再适用。")]
+    items = []
+    checks = (result.get("formatChecks") or {}).get("findings") or []
+    if checks:
+        items.append(muted("格式预检：" + "；".join(str(x) for x in checks)))
+    summary = result.get("summary")
+    if summary:
+        items.append(text(str(summary)))
+    findings = result.get("findings") or []
+    limit = 2 if compact else len(findings)
+    for finding in findings[:limit]:
+        if not isinstance(finding, dict):
+            continue
+        severity = finding.get("severity") or "medium"
+        head = []
+        if finding.get("location"):
+            head.append(text(str(finding["location"]), strong=True))
+        issue_items = [
+            row(tag({"high": "高", "medium": "中", "low": "低"}.get(severity, "中"),
+                    {"high": "error", "medium": "warning", "low": "default"}.get(severity, "warning")),
+                *(head or []), wrap=True),
+            text(str(finding.get("issue") or "")),
+        ]
+        if finding.get("advice"):
+            issue_items.append(muted("建议：" + str(finding["advice"])))
+        items.append(column(*issue_items, gap="sm"))
+    if compact and len(findings) > limit:
+        items.append(muted(f"另有 {len(findings) - limit} 条问题，请在成果中查看。"))
+    elapsed = result.get("elapsed")
+    meta = "绑定 v{} · {} · {}".format(
+        result.get("versionId"),
+        str(result.get("sha") or "")[:12],
+        _reviewer_level(result),
+    )
+    if result.get("model"):
+        meta += " · " + str(result["model"])
+    if isinstance(elapsed, (int, float)):
+        meta += f" · {elapsed:.1f} 秒"
+    items.append(muted(meta))
+    notes = result.get("notChecked") or []
+    disclaimer = "仅依据冻结版本与已捕获证据，未访问外部资料或重新计算。"
+    if notes:
+        disclaimer += "未检查：" + "、".join(str(x) for x in notes) + "。"
+    items.append(muted(disclaimer))
+    return items
+
+
+def _reviewer_actions(v, result):
+    if reviewer.validate(v):
+        return []
+    done = isinstance(result, dict) and result.get("status") in (
+        "completed", "failed", "interrupted"
+    )
+    prefix = "重新" if done else ""
+    return [
+        action(prefix + "快速审查",
+               f"reviewer_run_quick_{v['id']}_{v['sha'][:16]}", type="text"),
+        action(prefix + "深度审查",
+               f"reviewer_run_deep_{v['id']}_{v['sha'][:16]}", type="text"),
+    ]
+
+
+def reviewer_section(state, v):
+    result = reviewer.current(v, live=_reviewer_live(state, v.get("reviewer")))
+    items = [section("Reviewer 模型复核", _reviewer_status(result))]
+    validation = reviewer.validate(v)
+    if validation:
+        items.append(muted(validation))
+    if result is not None:
+        items.extend(_reviewer_body(result))
+    elif not validation:
+        items.append(muted(
+            "使用当前会话模型审查该版本的冻结正文和已捕获证据。"
+            "不调用工具、不联网、不复算数值。"
+        ))
+    live = isinstance(result, dict) and result.get("status") == "running"
+    if not validation and not live:
+        actions = _reviewer_actions(v, result)
+        if actions:
+            items.append(row(*actions, wrap=True, gap="sm"))
+    return card(column(*items, gap="sm"))
+
+
+def reviewer_reply_card(state, v):
+    result = reviewer.current(v, live=_reviewer_live(state, v.get("reviewer")))
+    heads = [tag("Reviewer"), _reviewer_status(result)]
+    if isinstance(result, dict) and result.get("status") == "completed":
+        heads.append(muted(f"{_reviewer_level(result)} · {result.get('model') or '会话模型'}"))
+    items = [row(*heads, wrap=True)]
+    items.extend(_reviewer_body(result, compact=True))
+    live = isinstance(result, dict) and result.get("status") == "running"
+    if live:
+        items.append(muted("正在审查…"))
+    else:
+        actions = _reviewer_actions(v, result)
+        if result and result.get("status") == "completed":
+            actions.append(action("在成果中查看", "cv_read_" + str(v["id"]),
+                                  type="link", openPanel="notebook"))
+        if actions:
+            items.append(row(*actions, wrap=True, gap="sm"))
+    return card(*items)
+
+
 def audit_card(v, result):
     title = row(tag("快速"), text(Path(v["file"]).name, strong=True), wrap=True)
     if not result:
@@ -3128,6 +3280,8 @@ def reply_view(state, request_id, entries=None, audits=None):
     for v in declared:
         if v.get("quick_task"):
             snapshots.append(audit_card(v, (audits or {}).get(v["id"])))
+        if reviewer.validate(v) is None or v.get("reviewer"):
+            snapshots.append(reviewer_reply_card(state, v))
     published = {v["file"] for v in declared}
     names = {
         v["file"]
@@ -3846,6 +4000,8 @@ class Research:
         self.stops = {}
         self.study_controls = {}
         self.study_graphs = {}
+        self.reviewer_jobs = {}
+        self.reviewer_busy = set()
 
     def register(self, registrar):
         for slot in SLOTS:
@@ -4013,6 +4169,11 @@ class Research:
                 controls = composer_controls(dict(mode="tree", idea_live=dict(token=token)))
                 return await next_handler(Event(event.event_type, replace(req, root=controls)))
         state = unpack(await recovery.get(ops, STATE))
+        current_sid = self.sid(ops)
+        state["_reviewer_live"] = {
+            job_id for job_id, owner in self.reviewer_jobs.items()
+            if owner[0] == current_sid
+        }
         if (req.target.slot_id == PANEL and req.target.instance_key != "reader"
                 and state.get("picker") == "carry"):
             msg = await continuity.perform(ops, state, "list")
@@ -4297,6 +4458,89 @@ class Research:
                 )
             except Exception:
                 logging.getLogger(__name__).debug("Research frame unavailable: %s", slot)
+
+    async def commit_reviewer(self, ops, job_id, result):
+        """Attach a Reviewer result without overwriting a newer state write."""
+        for _ in range(4):
+            snap = await recovery.get(ops, STATE)
+            fresh = unpack(snap)
+            if not reviewer.save_result(
+                fresh, result.get("versionId"), result.get("sha"), job_id, result
+            ):
+                return False
+            try:
+                await recovery.put(ops, STATE, fresh, expected_version=snap.version)
+                return True
+            except RuntimeError:
+                continue
+        return False
+
+    async def run_reviewer(self, ops, state, version, level, target):
+        sid = self.sid(ops)
+        busy_key = (sid, version["id"], version["sha"])
+        if busy_key in self.reviewer_busy:
+            return False
+        self.reviewer_busy.add(busy_key)
+        targets = [(PANEL, "notebook")]
+        if target.slot_id == AFTER:
+            targets.append((AFTER, target.instance_key))
+        job_id = None
+        try:
+            try:
+                model_name = await assist.session_model(ops)
+            except Exception as exc:
+                job = reviewer.failed_job(version, level, reviewer.error_text(exc))
+                await self.commit_reviewer(ops, None, job)
+                await self.render_targets(ops, targets)
+                return True
+            snap = await recovery.get(ops, STATE)
+            fresh = unpack(snap)
+            current = reviewer.find_version(
+                fresh, version["id"], version["sha"][:16]
+            )
+            if not current or reviewer.validate(current):
+                return False
+            try:
+                job = reviewer.start_job(fresh, current, level, model_name)
+            except Exception as exc:
+                job = reviewer.failed_job(
+                    current, level, reviewer.error_text(exc), model_name
+                )
+                reviewer.save_result(
+                    fresh, current["id"], current["sha"], None, job
+                )
+                try:
+                    await recovery.put(ops, STATE, fresh, expected_version=snap.version)
+                except RuntimeError:
+                    pass
+                await self.render_targets(ops, targets)
+                return True
+            job_id = job["id"]
+            self.reviewer_jobs[job_id] = (sid, current["id"], current["sha"])
+            reviewer.begin_job(current, job)
+            try:
+                await recovery.put(ops, STATE, fresh, expected_version=snap.version)
+            except RuntimeError:
+                self.reviewer_jobs.pop(job_id, None)
+                job_id = None
+                return False
+            await self.render_targets(ops, targets)
+            try:
+                result = await reviewer.run_model(
+                    fresh, current, level, model_name, job
+                )
+            except Exception as exc:
+                logging.getLogger(__name__).info(
+                    "Reviewer failed (%s)", type(exc).__name__
+                )
+                result = reviewer.failed_result(job, reviewer.error_text(exc))
+            await self.commit_reviewer(ops, job_id, result)
+            await self.render_targets(ops, targets)
+            return True
+        finally:
+            if job_id:
+                self.reviewer_jobs.pop(job_id, None)
+            self.reviewer_busy.discard(busy_key)
 
     async def validate_dataset(self, ops, state, snapshot):
         """Own one probe across dependency setup and the verified MCP call.
@@ -4777,6 +5021,28 @@ class Research:
                         and any(key == "audit_" + str(v["id"]) and v.get("quick_task")
                                 for v in declared_versions(state, target.instance_key))):
                     await self.render_targets(ops, [(AFTER, target.instance_key)])
+                return receipt
+            if key.startswith("reviewer_run_"):
+                target = event.event_input.target
+                parsed = reviewer.parse_key(key)
+                if not sid or not parsed or target.session_id != sid[1]:
+                    return receipt
+                level, version_id, sha_prefix = parsed
+                version = reviewer.find_version(state, version_id, sha_prefix)
+                if not version:
+                    return receipt
+                if target.slot_id == AFTER:
+                    allowed = any(
+                        v.get("id") == version["id"] and v.get("sha") == version["sha"]
+                        for v in declared_versions(state, target.instance_key)
+                    )
+                elif target.slot_id == PANEL and target.instance_key in ("", "notebook"):
+                    allowed = state.get("page") == "versions"
+                else:
+                    allowed = False
+                if not allowed or reviewer.validate(version):
+                    return receipt
+                await self.run_reviewer(ops, state, version, level, target)
                 return receipt
             if key.startswith("snapshot_"):
                 target = event.event_input.target
