@@ -1,0 +1,90 @@
+EFEEE
+======================================================================
+ERROR: test_legacy_progress_without_since_still_drains (tests.test_evolve_reconnect.Reconnect.test_legacy_progress_without_since_still_drains)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/tests/test_evolve_reconnect.py", line 54, in test_legacy_progress_without_since_still_drains
+    run.push(dict(index=0, score=0.1))
+    ^^^^^^^^
+AttributeError: 'Run' object has no attribute 'push'
+
+======================================================================
+ERROR: test_run_job_exhausts_reconnect_attempts (tests.test_evolve_reconnect.Reconnect.test_run_job_exhausts_reconnect_attempts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/tests/test_evolve_reconnect.py", line 119, in test_run_job_exhausts_reconnect_attempts
+    ), patch.object(rt, "call", rpc), patch.object(rt, "RECONNECT_DELAY_SECONDS", 0):
+                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/unittest/mock.py", line 1467, in __enter__
+    original, local = self.get_original()
+                      ^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/unittest/mock.py", line 1437, in get_original
+    raise AttributeError(
+AttributeError: <module 'package.plugins.research.runtime_client' from '/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/package/plugins/research/runtime_client.py'> does not have the attribute 'RECONNECT_DELAY_SECONDS'
+
+======================================================================
+ERROR: test_run_job_reconnects_and_dedupes_events (tests.test_evolve_reconnect.Reconnect.test_run_job_reconnects_and_dedupes_events)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/tests/test_evolve_reconnect.py", line 98, in test_run_job_reconnects_and_dedupes_events
+    ), patch.object(rt, "call", rpc), patch.object(rt, "RECONNECT_DELAY_SECONDS", 0):
+                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/unittest/mock.py", line 1467, in __enter__
+    original, local = self.get_original()
+                      ^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/unittest/mock.py", line 1437, in get_original
+    raise AttributeError(
+AttributeError: <module 'package.plugins.research.runtime_client' from '/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/package/plugins/research/runtime_client.py'> does not have the attribute 'RECONNECT_DELAY_SECONDS'
+
+======================================================================
+ERROR: test_task_step_sequence_resume (tests.test_evolve_reconnect.Reconnect.test_task_step_sequence_resume)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/tests/test_evolve_reconnect.py", line 18, in test_task_step_sequence_resume
+    run.push(dict(index=0, score=0.5))
+    ^^^^^^^^
+AttributeError: 'Run' object has no attribute 'push'
+
+======================================================================
+FAIL: test_record_progress_ignores_replayed_sequence (tests.test_evolve_reconnect.Reconnect.test_record_progress_ignores_replayed_sequence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/tests/test_evolve_reconnect.py", line 130, in test_record_progress_ignores_replayed_sequence
+    self.assertEqual([p["seq"] for p in d["progress"]], [1, 2])
+AssertionError: Lists differ: [1, 2, 1, 2] != [1, 2]
+
+First list contains 2 additional elements.
+First extra element 2:
+1
+
+- [1, 2, 1, 2]
++ [1, 2]
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.007s
+
+FAILED (failures=1, errors=4)

@@ -742,6 +742,7 @@ async def forward(d, ops):
     d["step"] += 1
     if d["step"] == 4:
         d.pop("pendingModel", None)
+        d.pop("progressSeq", None)
         d.update(status="running", progress=[], launch=True)
 
 
@@ -1232,6 +1233,11 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
 def record_progress(d, record):
     # A model response can be truncated, invalid or rejected by the evaluator.
     # Never count the request as an evaluated node or persist its prompt.
+    seq = record.get("seq")
+    if isinstance(seq, int) and not isinstance(seq, bool):
+        if seq <= d.get("progressSeq", 0):
+            return
+        d["progressSeq"] = seq
     if record.get("requestPhase") == "blind":
         d["judgeRequests"] = record["requestNumber"]
         return
