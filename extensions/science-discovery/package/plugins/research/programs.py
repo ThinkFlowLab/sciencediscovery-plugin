@@ -2,7 +2,7 @@
 
 import asyncio, json, math, re, tempfile, threading, uuid
 from pathlib import Path, PurePosixPath
-from . import lab
+from . import lab, evolve_algorithms as algorithms
 
 
 class ExperimentError(ValueError):
@@ -77,7 +77,7 @@ def budget(d):
     if type(total) is not int or not 1 <= total <= RUN_TOKENS:
         raise ExperimentError("程序实验总预算应为 1 至 600,000 token 的整数。")
     return dict(
-        maxTokensPerCall=EXTENDED[d["algorithm"]] if extended else 16_000,
+        maxTokensPerCall=algorithms.tokens(d.get("algorithm", "puct"), extended=extended),
         modelTimeoutSeconds=900 if extended else 120,
         timeoutSeconds=7200 if extended or (d.get("generation") and not d.get("local")) else 1200,
         maxTokens=total,
@@ -944,7 +944,7 @@ def run(d, data, generate, publish, cancel):
         searchStatus="budget_exhausted" if exhausted else end["status"],
         attempts=count, workers=workers, executionMode=mode,
         id=rid,
-        method="puct" if d["algorithm"] == "puct" else "open",
+        method=algorithms.method(d["algorithm"]),
         scorecard=scorecard["hash"],
         objective=d["objective"],
         model=d["model"],

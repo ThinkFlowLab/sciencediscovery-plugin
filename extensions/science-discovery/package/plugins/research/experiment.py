@@ -1,7 +1,7 @@
 """Conversation-owned Evolve designs. The panel only projects saved runs."""
 
 import asyncio, json, re, uuid
-from . import lab, codec, composer, assist, search_service, programs
+from . import lab, codec, composer, assist, search_service, programs, evolve_algorithms as algorithms
 
 TITLES = [
     "描述要优化的任务",
@@ -35,10 +35,18 @@ def command(q, skills):
         body = q[m.end() :].lstrip(" \t")
     flags = {}
     while body.startswith("--"):
-        a = re.match(r"--algorithm[ \t]+(puct|openevolve)(?=\s|$)", body, re.I)
+        a = re.match(r"--algorithm[ \t]+([A-Za-z][A-Za-z0-9_-]{1,31})(?=\s|$)", body, re.I)
         b = re.match(r"--no-confirm(?=\s|$)", body)
         if a:
-            flags["algorithm"] = a[1].lower()
+            requested = a[1].lower()
+            canonical = algorithms.canonical(requested)
+            if canonical is None:
+                flags["algorithmError"] = (
+                    "未知算法 " + requested + "。可用算法：" + "、".join(algorithms.names())
+                    + "。未创建或启动实验。"
+                )
+            else:
+                flags["algorithm"] = canonical
         elif b:
             flags["auto"] = True
         else:
@@ -428,6 +436,15 @@ def preferred_algorithm(state):
     return value or state.get("algorithm", "puct")
 
 
+def method_label(method):
+    return algorithms.label_for_method(method)
+
+
+def unknown_algorithm(name):
+    return ("未知算法 " + str(name) + "。可用算法：" + "、".join(algorithms.names())
+            + "。未创建或启动实验。")
+
+
 def create(s, q, flags=None):
     s.pop("next_auto", None)
     # Chat commands, panel actions and model tools all replace the same design.
@@ -440,14 +457,20 @@ def create(s, q, flags=None):
     flags = flags or {}
     s.update(page="evolve", mode="evolve")
     k = kind(q)
+    alg = flags.get("algorithm", preferred_algorithm(s))
+    alg_error = flags.get("algorithmError")
+    if not alg_error and algorithms.canonical(alg) is None:
+        alg_error = unknown_algorithm(alg)
+    if algorithms.canonical(alg) is not None:
+        alg = algorithms.canonical(alg)
     d = dict(
         id=uuid.uuid4().hex,
         ix=s["active"],
         objective=q[:1800],
-        algorithm=flags.get("algorithm", preferred_algorithm(s)),
-        auto=flags.get("auto", False),
+        algorithm=alg,
+        auto=False if alg_error else flags.get("auto", False),
         step=1 if q else 0,
-        status="design" if not q or k != "unknown" else "unsupported",
+        status="unsupported" if alg_error else ("design" if not q or k != "unknown" else "unsupported"),
         kind=k,
         rounds=5 if k == "codec" else 1,
         base=list(codec.BASE),
@@ -456,6 +479,8 @@ def create(s, q, flags=None):
         rubric="依据任务约束、事实一致性与清晰度盲评。禁止捏造事实。",
         history=[],
     )
+    if alg_error:
+        d["error"] = alg_error
     if k == "codec":
         sample = re.search(r"(?:^|\s)样本[：:]\s*([^\n]+)$", q)
         if sample:
@@ -579,6 +604,9 @@ def select_judge(d, selected):
 
 
 async def forward(d, ops):
+    if algorithms.canonical(d.get("algorithm", "puct")) is None:
+        d["error"] = unknown_algorithm(d.get("algorithm"))
+        return
     if d.get("kind") == "text":
         if d.get("judgeBlocked"):
             d["error"] = JUDGE_MISSING
@@ -702,7 +730,9 @@ def design_edit(q, kind):
     """Only a complete edit, never a question mentioning a parameter."""
     if q in ("调整", "需要调整"):
         return True
-    if re.fullmatch(r"(?:改用|使用)?\s*(?:openevolve|puct)", q, re.I):
+    if re.fullmatch(r"(?:改用|使用)\s*[A-Za-z][A-Za-z0-9_-]{1,31}", q, re.I):
+        return True
+    if re.fullmatch(r"\s*[A-Za-z][A-Za-z0-9_-]{1,31}\s*", q, re.I) and algorithms.is_registered(q.strip()):
         return True
     budget = r"(?:改为|改成|调整为|扩展|预算|最多|运行|跑)?\s*\d{1,3}\s*(?:次(?:扩展)?|轮|个候选)"
     if kind == "program":
@@ -714,7 +744,7 @@ def design_edit(q, kind):
     if q in ("自动继续", "自动运行"):
         return True
     option = r"(?:不要用?|不用|禁用|禁止|别用|改用|使用)?(?:本地搜索|离线搜索|模型搜索|模型)"
-    setting = rf"(?:{budget}|{option}|(?:改用|使用)?\s*(?:openevolve|puct))"
+    setting = rf"(?:{budget}|{option}|(?:改用|使用)?\s*[A-Za-z][A-Za-z0-9_-]{{1,31}})"
     return bool(re.fullmatch(rf"{setting}(?:[，,、 ]+{setting})*[。！!]?", q, re.I))
 
 
@@ -752,10 +782,26 @@ RECOMMENDED_SEARCH = re.compile(
 
 
 def program_options(body, flags):
-    algorithms = set(re.findall(r"(?<![a-z])(?:openevolve|puct)(?![a-z])", body.lower()))
+    if flags.get("algorithmError"):
+        raise programs.ExperimentError(flags["algorithmError"])
+    found = set()
+    lowered = body.lower()
+    for name in algorithms.names():
+        if re.search(r"(?<![a-z0-9_-])" + re.escape(name) + r"(?![a-z0-9_-])", lowered):
+            found.add(name)
+    for alias, target in algorithms.aliases().items():
+        if re.search(r"(?<![a-z0-9_-])" + re.escape(alias) + r"(?![a-z0-9_-])", lowered):
+            found.add(target)
     algorithm = flags.get("algorithm")
-    if not algorithm and len(algorithms) == 1:
-        algorithm = algorithms.pop()
+    if algorithm is not None:
+        canonical = algorithms.canonical(algorithm)
+        if canonical is None:
+            raise programs.ExperimentError(unknown_algorithm(algorithm))
+        algorithm = canonical
+    if not algorithm and len(found) == 1:
+        algorithm = found.pop()
+    elif not algorithm and len(found) > 1:
+        raise programs.ExperimentError("算法名称不一致，请只指定一种算法。")
     values = {_read_count(next(filter(None, match.groups()))) for match in _EXPANSIONS.finditer(body)}
     values.update(int(x) for x in re.findall(r"\bexpansions\s*[:=]\s*(\d{1,6})\b", body, re.I))
     count = next(iter(values), 3)
@@ -787,8 +833,9 @@ def node_target(state, query, skills):
     else:
         number = int(raw) if raw else state["branches"][state["active"]].get("focus", 0) + 1
     method = (request["method"] or "").lower()
-    if method in ("puct", "openevolve"):
-        flags.setdefault("algorithm", method)
+    canonical = algorithms.canonical(method)
+    if canonical:
+        flags.setdefault("algorithm", canonical)
     return number, (request["goal"] or "").strip(), flags
 
 
@@ -1084,10 +1131,16 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
                     return True
                 d.pop("invalidExpansion", None)
                 d["rounds"] = int(budget[1])
-            elif re.fullmatch(r"(改用|使用)?\s*(openevolve|puct)", q, re.I):
-                d["algorithm"] = "puct" if "puct" in q.lower() else "openevolve"
             else:
-                d["error"] = "自定义实验需要逐步确认。修改文件后请重新发送实验清单。"
+                chosen = re.fullmatch(r"(?:改用|使用)?\s*([A-Za-z][A-Za-z0-9_-]{1,31})", q, re.I)
+                if chosen:
+                    canonical = algorithms.canonical(chosen[1])
+                    if canonical is None:
+                        d["error"] = unknown_algorithm(chosen[1])
+                    else:
+                        d["algorithm"] = canonical
+                else:
+                    d["error"] = "自定义实验需要逐步确认。修改文件后请重新发送实验清单。"
             return True
         if d["kind"] == "text" and q.startswith(("评审模型：", "评审模型:")):
             select_judge(d, q[5:].strip())
@@ -1115,10 +1168,10 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
         if q.startswith(("任务：", "目标：", "新实验：")):
             create(s, q.split("：", 1)[1], dict(algorithm=d["algorithm"]))
             return True
-        if re.search("openevolve", q, re.I):
-            d["algorithm"] = "openevolve"
-        elif re.search("puct", q, re.I):
-            d["algorithm"] = "puct"
+        for name in algorithms.names():
+            if re.search(r"(?<![a-z0-9_-])" + re.escape(name) + r"(?![a-z0-9_-])", q, re.I):
+                d["algorithm"] = name
+                break
         m = re.search(
             r"(?:改为|改成|扩展|预算|最多|运行|跑)?\s*(\d{1,3})\s*(?:次|轮|个候选)", q
         )
@@ -1270,7 +1323,7 @@ def describe(d):
 
 
 def algorithm(d):
-    return "OpenEvolve" if d["algorithm"] == "openevolve" else "PUCT"
+    return algorithms.display(d.get("algorithm", "puct"))
 
 
 def draft_reply(d):
@@ -1516,7 +1569,8 @@ async def execute(d, blocks, notify, cancel, model=None):
         dict(
             seed=d["seed"],
             objective=d["objective"],
-            method="open" if d["algorithm"] == "openevolve" else "puct",
+            method=algorithms.method(d["algorithm"]),
+            algorithm=d["algorithm"],
             rounds=d["rounds"],
             rubric=d["rubric"], model=d["model"],
             judgeModelId=(d.get("judgeRoute") or {}).get("id", d["model"]),
