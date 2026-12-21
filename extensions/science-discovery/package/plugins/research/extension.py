@@ -4396,6 +4396,8 @@ class Research:
                     if error:
                         live.pop("pendingModel", None)
                         live.update(status="failed", error=error, interruption=interruption)
+                        from . import evolve_memory
+                        evolve_memory.on_run_finished(live, status="failed")
                     elif job:
                         experiment.save(state, live, job)
                     elif n:

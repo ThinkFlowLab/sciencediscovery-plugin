@@ -1,0 +1,73 @@
+F.EFFF
+======================================================================
+ERROR: test_memory_errors_never_break_search (tests.test_evolve_memory.MemoryCases.test_memory_errors_never_break_search)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/tests/test_evolve_memory.py", line 118, in test_memory_errors_never_break_search
+    job = await experiment.execute(plan, corpus, lambda n: None, threading.Event())
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/package/plugins/research/experiment.py", line 1550, in execute
+    return await asyncio.to_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/package/plugins/research/codec.py", line 249, in search
+    rid = plan["id"]
+          ~~~~^^^^^^
+KeyError: 'id'
+
+======================================================================
+FAIL: test_command_flags_enable_memory_per_task (tests.test_evolve_memory.MemoryCases.test_command_flags_enable_memory_per_task)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/tests/test_evolve_memory.py", line 153, in test_command_flags_enable_memory_per_task
+    self.assertEqual(parsed[0], "优化压缩")
+AssertionError: '--memory-task theme-A --algorithm puct --memory 优化压缩' != '优化压缩'
+- --memory-task theme-A --algorithm puct --memory 优化压缩
++ 优化压缩
+
+
+======================================================================
+FAIL: test_same_task_reuses_summary_and_tasks_are_isolated (tests.test_evolve_memory.MemoryCases.test_same_task_reuses_summary_and_tasks_are_isolated)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/tests/test_evolve_memory.py", line 60, in test_same_task_reuses_summary_and_tasks_are_isolated
+    self.assertTrue(mem.enabled(first))
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_separate_from_science_memory_and_clear (tests.test_evolve_memory.MemoryCases.test_separate_from_science_memory_and_clear)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/tests/test_evolve_memory.py", line 124, in test_separate_from_science_memory_and_clear
+    self.assertTrue(mem.load_summary(d))
+AssertionError: '' is not true
+
+======================================================================
+FAIL: test_summary_length_is_bounded_for_long_multibyte_entries (tests.test_evolve_memory.MemoryCases.test_summary_length_is_bounded_for_long_multibyte_entries)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/tests/test_evolve_memory.py", line 86, in test_summary_length_is_bounded_for_long_multibyte_entries
+    self.assertTrue(summary)
+AssertionError: '' is not true
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.104s
+
+FAILED (failures=4, errors=1)

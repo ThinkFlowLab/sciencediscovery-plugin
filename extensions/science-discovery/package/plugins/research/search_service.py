@@ -103,7 +103,7 @@ def search(data, complete, cancel):
         expansions=data["rounds"],
         scorecard=card,
         scorecard_hash=card["hash"],
-        statement=data["objective"],
+        statement=data["objective"] + (("\n\n" + data["memory"]) if data.get("memory") else ""),
         rubric=rubric,
         source_material=source,
         baseline_code=data["seed"],

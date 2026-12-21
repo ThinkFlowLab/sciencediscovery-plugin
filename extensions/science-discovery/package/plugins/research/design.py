@@ -223,6 +223,8 @@ def _fork(state, old, version, node, evaluator, *, selected):
                       author=f"沿用 {source} {label} #{node['index']}", workers=1, local=False)
         programs.seed_code(params)
         d = experiment.create(state, "", dict(algorithm=old["algorithm"]))
+        if state.get("design", {}).get("memory"):
+            d["memory"] = dict(state["design"]["memory"])
         d.update(kind="program", step=1, link=old.get("link"), **params)
         return d
     draft = validate(dict(
@@ -241,6 +243,8 @@ def _fork(state, old, version, node, evaluator, *, selected):
         source = f"v{version['id']}"
     label = "优选" if selected else ("基线" if node["index"] == 0 else "候选")
     d = experiment.create(state, "", dict(algorithm=old["algorithm"]))
+    if state.get("design", {}).get("memory"):
+        d["memory"] = dict(state["design"]["memory"])
     d.update(kind="program", step=1, input="会话实验草案", link=old.get("link"),
              objective=old["objective"], author=f"沿用 {source} {label} #{node['index']}",
              baselineSource=parent, draft=draft, metric=draft["metric"], bounds=draft["bounds"],

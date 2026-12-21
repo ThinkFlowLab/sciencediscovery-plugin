@@ -1,7 +1,7 @@
 """Conversation-owned Evolve designs. The panel only projects saved runs."""
 
 import asyncio, json, re, uuid
-from . import lab, codec, composer, assist, search_service, programs, evolve_algorithms as algorithms
+from . import lab, codec, composer, assist, search_service, programs, evolve_algorithms as algorithms, evolve_memory
 
 TITLES = [
     "描述要优化的任务",
@@ -37,6 +37,8 @@ def command(q, skills):
     while body.startswith("--"):
         a = re.match(r"--algorithm[ \t]+([A-Za-z][A-Za-z0-9_-]{1,31})(?=\s|$)", body, re.I)
         b = re.match(r"--no-confirm(?=\s|$)", body)
+        c = re.match(r"--memory-task[ \t]+([^\s]+)(?=\s|$)", body, re.I)
+        d = re.match(r"--memory(?=\s|$)", body, re.I)
         if a:
             requested = a[1].lower()
             canonical = algorithms.canonical(requested)
@@ -49,9 +51,17 @@ def command(q, skills):
                 flags["algorithm"] = canonical
         elif b:
             flags["auto"] = True
+        elif c:
+            try:
+                flags["memoryTask"] = evolve_memory.normalize_task_id(c[1])
+                flags["memory"] = True
+            except evolve_memory.MemoryError_ as exc:
+                flags["memoryError"] = str(exc)
+        elif d:
+            flags["memory"] = True
         else:
             break
-        body = body[(a or b).end() :].lstrip(" \t")
+        body = body[(a or b or c or d).end() :].lstrip(" \t")
     return body.strip(), flags
 
 
@@ -325,6 +335,7 @@ def summary(d):
         nodeNumber=(d.get("link") or {}).get("number"),
         draftHash=d["hashes"][0] if d.get("draft") else None,
         local=d.get("local", False),
+        memory=evolve_memory.status(d),
     )
     if d.get("status") == "checking":
         result["phase"] = d["probeStage"]
@@ -479,6 +490,14 @@ def create(s, q, flags=None):
         rubric="依据任务约束、事实一致性与清晰度盲评。禁止捏造事实。",
         history=[],
     )
+    memory_error = flags.get("memoryError")
+    memory_task = flags.get("memoryTask", "")
+    enabled_memory = bool(flags.get("memory") or memory_task)
+    d["memory"] = dict(enabled=enabled_memory and not memory_error, taskId=memory_task)
+    if memory_error:
+        d["error"] = memory_error
+        d["status"] = "unsupported"
+        d["auto"] = False
     if alg_error:
         d["error"] = alg_error
     if k == "codec":
@@ -520,6 +539,7 @@ def create(s, q, flags=None):
 
 def cancel(d):
     """Keep the last observed phase, never the request payload or a live marker."""
+    was_running = d.get("status") in ("running", "checking")
     pending = d.pop("pendingModel", None)
     if (d.get("step") == 4 and d.get("kind") == "program" and not d.get("local")
             and isinstance(pending, dict) and pending.get("phase") in ("model", "returned")
@@ -533,6 +553,8 @@ def cancel(d):
     if error:
         d["errorBeforeCancel"] = error
     d.update(status="cancelled", auto=False)
+    if was_running:
+        evolve_memory.on_run_finished(d, status="cancelled")
 
 
 def can_retry(d):
@@ -919,7 +941,7 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
         d = create(s, old["objective"], dict(algorithm=old["algorithm"]))
         d.update(status="design", concise_retry=short_retry)
         for key in ("objective", "kind", "input", "link", "rounds", "draft", "author",
-                    "metric", "bounds", "direction", "files", "hashes", "ix"):
+                    "metric", "bounds", "direction", "files", "hashes", "ix", "memory"):
             if key in old:
                 d[key] = old[key]
         for key in ("testGate", "gateSeed", "dataset", "datasetSeed", "allowedImports"):
@@ -1051,7 +1073,7 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
                 "input",
                 "seed",
                 "rubric", "sourceMaterial", "scaleMax", "judgeRoute", "judgeBlocked",
-                "link",
+                "link", "memory",
             ):
                 if field in previous:
                     d[field] = previous[field]
@@ -1353,6 +1375,7 @@ def facts(d):
 
 
 def save(s, d, job):
+    evolve_memory.on_run_finished(d, job=job, status="done")
     winner = next(x for x in job["nodes"] if x["index"] == job["winner"])
     code = winner["text"]
     if d["kind"] == "codec":
@@ -1530,11 +1553,17 @@ async def execute(d, blocks, notify, cancel, model=None):
             f.cancel()
             raise
 
+    memory_block = evolve_memory.prompt_block(evolve_memory.load_summary(d))
+
     def choose(prompt):
-        s = model_call(
-            prompt,
-            "SD_CODEC 根据 measurements 的复评字节数和 parent 为无损压缩选择一个新参数，不得与 previous 中任意一项相同。仅返回 JSON 数组 [算法,级别,预处理]。算法 zlib 或 bz2 级别 1 到 9，lzma 级别 1 到 3。预处理 raw、delta 或 even。",
+        system = (
+            "SD_CODEC 根据 measurements 的复评字节数和 parent 为无损压缩选择一个新参数，"
+            "不得与 previous 中任意一项相同。仅返回 JSON 数组 [算法,级别,预处理]。"
+            "算法 zlib 或 bz2 级别 1 到 9，lzma 级别 1 到 3。预处理 raw、delta 或 even。"
         )
+        if memory_block:
+            system += "\n" + memory_block
+        s = model_call(prompt, system)
         fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", s, re.S | re.I)
         return json.loads(fenced[1] if fenced else s)
 
@@ -1571,6 +1600,7 @@ async def execute(d, blocks, notify, cancel, model=None):
             objective=d["objective"],
             method=algorithms.method(d["algorithm"]),
             algorithm=d["algorithm"],
+            memory=memory_block,
             rounds=d["rounds"],
             rubric=d["rubric"], model=d["model"],
             judgeModelId=(d.get("judgeRoute") or {}).get("id", d["model"]),
