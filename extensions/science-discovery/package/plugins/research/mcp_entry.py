@@ -34,6 +34,24 @@ def target(root, service, marker):
     return script
 
 
+PUBLIC_ENV_KEYS = ("SSL_CERT_FILE", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY")
+
+
+def service_env(environ, runtime=False):
+    """Forward only public TLS/proxy settings; never credentialed proxy values.
+
+    Mirrors setup_sd.spec(): a value carrying userinfo or query characters is
+    dropped so proxy credentials never reach a child process environment.
+    """
+    if runtime:
+        return {}
+    return {
+        key: environ[key]
+        for key in PUBLIC_ENV_KEYS
+        if key in environ and not any(ch in environ[key] for ch in "@?#")
+    }
+
+
 class Worker:
     """Own both anyio context managers in the same task, even during an upgrade."""
     def __init__(self, path, extra):
@@ -50,8 +68,7 @@ class Worker:
 
         options = StdioServerParameters(
             command=sys.executable, args=["-I", str(self.path), *extra],
-            env={key: os.environ[key] for key in ("SSL_CERT_FILE", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY")
-                 if key in os.environ and self.path.name != "runtime_server.py"})
+            env=service_env(os.environ, self.path.name == "runtime_server.py"))
         try:
             async with stdio_client(options) as streams, ClientSession(*streams) as client:
                 async with asyncio.timeout(18):
