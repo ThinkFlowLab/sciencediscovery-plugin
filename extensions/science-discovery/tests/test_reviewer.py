@@ -68,6 +68,24 @@ class Reviewer(unittest.IsolatedAsyncioTestCase):
         result = reviewer.precheck(state, version)
         self.assertTrue(any("缺少可回读" in x for x in result["findings"]))
 
+    def test_deep_review_does_not_require_memory_graph(self):
+        """Reviewer only needs frozen version records, not the optional graph."""
+        state, v = report_state("结论有证据支持 [evidence1]。")
+        state["graph_disabled"] = True
+        state["_graph_off"] = True
+        messages = reviewer.build_messages(state, v, "deep")
+        payload = json.loads(messages[1]["content"])
+        self.assertEqual(payload["evidence"][0]["label"], "evidence1")
+        self.assertIn("论文 A 报告提升 10%。", payload["evidence"][0]["text"])
+        # A version with no captured evidence still produces a bounded review
+        # request; the model must then report missing evidence instead of
+        # inventing external sources.
+        bare = dict(v, sources=[], citations=[], inputs=[], reference_schema=0)
+        bare_state = dict(state, versions=[bare])
+        payload = json.loads(reviewer.build_messages(bare_state, bare, "deep")[1]["content"])
+        self.assertEqual(payload["evidence"], [])
+        self.assertIn("未提供证据之外的资料", payload["not_checked"])
+
     def test_payload_is_bounded_and_keeps_report_as_data(self):
         report = "秘密报告内容。" * 3000
         state, v = report_state(report)
