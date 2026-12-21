@@ -13,5 +13,10 @@
   "persona": {
     "dir": "./persona"
   },
-  "skills": []
+  "skills": [
+    {
+      "dir": "./skills/result-evaluator",
+      "mode": "all"
+    }
+  ]
 }

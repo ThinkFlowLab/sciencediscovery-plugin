@@ -13,5 +13,10 @@
   "persona": {
     "dir": "./persona"
   },
-  "skills": []
+  "skills": [
+    {
+      "dir": "./skills/literature-searcher",
+      "mode": "all"
+    }
+  ]
 }

@@ -126,7 +126,13 @@ class LabTests(unittest.TestCase):
         with zipfile.ZipFile(base / "ScienceDiscovery-0.9.244.zip") as z:
             self.assertIsNone(z.testzip())
             names = z.namelist()
-            self.assertEqual(sum(f.endswith("/SKILL.md") for f in names), 17)
+            self.assertEqual(
+                sum(f.startswith("plugins/research/resources/skills/") and f.endswith("/SKILL.md") for f in names),
+                17,
+            )
+            self.assertEqual(
+                sum("/experts/" in f and "/skills/" in f and f.endswith("/SKILL.md") for f in names), 8
+            )
             self.assertEqual(
                 sum("/experts/" in f and f.endswith("/manifest.json") for f in names), 9
             )
