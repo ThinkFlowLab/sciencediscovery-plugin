@@ -157,13 +157,48 @@ def expert_entry(templates, name):
     return None
 
 
-def expert_status(rows, names):
+def _expert_names(value):
+    if not isinstance(value, (list, tuple, set)):
+        return set()
+    return {name for name in value if isinstance(name, str) and re.fullmatch(r"sd-[a-z0-9-]+", name)}
+
+
+def load_expert_ledger():
+    """Remember which bundled templates were imported and which the user removed."""
+    try:
+        raw = json.loads(EXPERT_STAMP.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"seen": set(), "removed": set()}
+    if not isinstance(raw, dict):
+        return {"seen": set(), "removed": set()}
+    seen = _expert_names(raw.get("seen"))
+    return {"seen": seen, "removed": _expert_names(raw.get("removed")) & seen}
+
+
+def save_expert_ledger(ledger):
+    seen = _expert_names(ledger.get("seen"))
+    removed = _expert_names(ledger.get("removed")) & seen
+    EXPERT_STAMP.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temp = EXPERT_STAMP.with_name(uuid.uuid4().hex + ".tmp")
+    temp.write_text(
+        json.dumps(dict(seen=sorted(seen), removed=sorted(removed)), ensure_ascii=False),
+        encoding="utf-8",
+    )
+    temp.replace(EXPERT_STAMP)
+
+
+def expert_status(rows, names, ledger=None):
     """Describe only this package's resources, resolving host overrides first."""
-    installed, pending, missing = 0, [], []
+    installed, pending, missing, removed = 0, [], [], []
+    seen = set() if ledger is None else _expert_names(ledger.get("seen"))
+    gone = set() if ledger is None else _expert_names(ledger.get("removed")) & seen
     for name in names:
         item = expert_entry(rows, name)
         if not item:
-            missing.append(name)
+            if name in seen or name in gone:
+                removed.append(name)
+            else:
+                missing.append(name)
         elif item.get("installed") is True:
             installed += 1
         else:
@@ -171,7 +206,10 @@ def expert_status(rows, names):
             if isinstance(label, dict):
                 label = label.get("zh") or label.get("en")
             pending.append(label[:60] if isinstance(label, str) and label else item["id"])
-    return dict(installed=installed, pending=pending, missing=missing)
+    status = dict(installed=installed, pending=pending, missing=missing)
+    if removed:
+        status["removed"] = removed
+    return status
 
 
 async def current_experts():
@@ -179,13 +217,19 @@ async def current_experts():
         async with asyncio.timeout(1.5), local_gateway() as rpc:
             rows = (await rpc("agent_templates.list", {"filter": "local"}))["templates"]
             names = sorted(p.name for p in (PACKAGE / "resources" / "experts").glob("sd-*"))
-            return expert_status(rows, names)
+            return expert_status(rows, names, load_expert_ledger())
     except Exception:
         # A gateway timeout should not hide the rest of the diagnostics.
         return None
 
 
-async def import_experts(rpc, directory, results):
+async def import_experts(rpc, directory, results, ledger=None):
+    if ledger is None:
+        ledger = {"seen": set(), "removed": set()}
+    seen = _expert_names(ledger.get("seen"))
+    removed = _expert_names(ledger.get("removed"))
+    ledger["seen"], ledger["removed"] = seen, removed
+    removed_experts = results.setdefault("removedExperts", [])
     templates = (await rpc("agent_templates.list", {"filter": "local"}))["templates"]
     reused = results["reusedExperts"] = {}
     drafts = results["expertDrafts"] = []
@@ -196,6 +240,13 @@ async def import_experts(rpc, directory, results):
             if existing.get("installed") is not True:
                 drafts.append(existing["id"])
             results["skipped"].append(item.name)
+            seen.add(item.name)
+            removed.discard(item.name)
+            continue
+        if item.name in seen or item.name in removed:
+            seen.add(item.name)
+            removed.add(item.name)
+            removed_experts.append(item.name)
             continue
         try:
             reply = await rpc(
@@ -203,6 +254,8 @@ async def import_experts(rpc, directory, results):
             )
             if reply.get("id") != item.name:
                 raise ValueError("id")
+            seen.add(item.name)
+            removed.discard(item.name)
             if item.name in (
                 "sd-assessment-screener",
                 "sd-creative-material-design",
@@ -309,7 +362,12 @@ async def import_resources():
                     else "连接失败，请检查 MCP 管理中的启动命令"
                 )
         await import_skills(rpc, base / "skills", catalog, results)
-        await import_experts(rpc, base / "experts", results)
+        ledger = load_expert_ledger()
+        await import_experts(rpc, base / "experts", results, ledger)
+        try:
+            save_expert_ledger(ledger)
+        except OSError:
+            logging.getLogger(__name__).warning("SD expert ledger unavailable")
         return results
 
 
@@ -323,6 +381,13 @@ SCRIPT = PACKAGE / "literature" / "server.py"
 STATE_DIR = Path.home() / ".local" / "share" / "science.discovery.native"
 STAMP = STATE_DIR / (
     "resources-"
+    + hashlib.sha256(
+        (str(PACKAGE) + str(os.getenv("WEB_PORT", "19000"))).encode()
+    ).hexdigest()[:16]
+    + ".json"
+)
+EXPERT_STAMP = STATE_DIR / (
+    "experts-"
     + hashlib.sha256(
         (str(PACKAGE) + str(os.getenv("WEB_PORT", "19000"))).encode()
     ).hexdigest()[:16]
