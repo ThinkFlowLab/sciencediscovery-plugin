@@ -10,7 +10,8 @@ from package.plugins.research import setup_sd as sd, sources_server, extension a
 
 class Sources(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.tools = {t.name: t.model_dump() for t in await sources_server.SERVER.list_tools()}
+        self.tools = {t.name.replace("-", "_"): t.model_dump()
+                      for t in await sources_server.SERVER.list_tools()}
 
     async def test_pinned_schemas(self):
         self.assertEqual(sd.source_contracts(), {name: sd.source_fingerprint(t)

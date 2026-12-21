@@ -555,7 +555,7 @@ class StaleWorker(CheckFailed):
 
 async def check_tools(rpc, name):
     tools = (await rpc("mcp_app.list_tools", dict(server=name)))["tools"]
-    names = {t["name"] for t in tools}
+    names = {t["name"].replace("-", "_") for t in tools}
     required = {
         "sdresearch": {
             "engine_status",
@@ -613,7 +613,7 @@ async def source_health(rpc, plan):
     if plan.get("covered"):
         return f"全部 {len(used)} 个工具沿用宿主"
     tools = (await rpc("mcp_app.list_tools", dict(server="sdsources")))["tools"]
-    names = {t["name"] for t in tools}
+    names = {t["name"].replace("-", "_") for t in tools}
     if names != expected:
         raise CheckFailed("工具清单未刷新，请完全退出并重启 WorkSwarm 后再自检。")
     if plan["unavailable"]:
