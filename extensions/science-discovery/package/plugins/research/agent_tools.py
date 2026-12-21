@@ -5,7 +5,7 @@ import asyncio, json, re, logging
 from contextvars import ContextVar, copy_context
 from dataclasses import replace
 import time
-from . import assist, conversation, experiment, ideas, programs, setup_sd, evolve_algorithms as algorithms
+from . import assist, conversation, experiment, ideas, programs, setup_sd, evolve_algorithms as algorithms, evolve_memory
 from openjiuwen.core.events.builtins.event_types.tool_register import ToolRegisterSpec
 from openjiuwen.core.foundation.tool import ToolCard
 
@@ -111,6 +111,9 @@ SPECS = {
             "judgeModelId": string(160),
             "scaleMax": {"type":"integer", "minimum":1, "maximum":100},
             "local": {"type": "boolean"},
+            "memory": {"type": "boolean",
+                       "description": "Enable cross-run Evolve task memory for this task."},
+            "memoryTaskId": string(120),
         },
         [],
     ),
@@ -123,6 +126,11 @@ SPECS = {
         "Cancel the specified active experiment only at the user's request. Pass its exact runId.",
         {"runId": string()},
         ["runId"],
+    ),
+    "clear_evolve_memory": (
+        "Clear the cross-run Evolve task memory for this session's current task or an explicit taskId. Only when the user asks to clear Evolve task memory.",
+        {"taskId": string(120)},
+        [],
     ),
     "create_idea_research": (
         "Create a real Idea Tree study. Provide the objective and prepared public evidence with sources. Use an empty materials string if retrieval is skipped. Report status and researchId, do not poll.",
@@ -698,6 +706,23 @@ async def invoke(host, ops, name, args):
             host.searches[d["id"]][0].set()
         turn["agent_action"] = "evolve"
         return experiment.summary(d)
+    if name == "clear_evolve_memory":
+        requested = args.get("taskId", "")
+        if not isinstance(requested, str):
+            return dict(error="任务记忆标识须为字符串。")
+        if requested.strip():
+            try:
+                target = evolve_memory.normalize_task_id(requested)
+            except evolve_memory.MemoryError_ as exc:
+                return dict(error=str(exc))
+        elif d:
+            target = evolve_memory.task_id_for(d)
+        else:
+            return dict(error="当前会话没有可清除的任务记忆。")
+        result = evolve_memory.clear(target)
+        result["status"] = experiment.summary(d).get("memory") if d else None
+        turn["agent_action"] = "evolve"
+        return result
     # A rejected or incomplete sample has not submitted a job. Let the model
     # repair that input without replacing the design or changing its budget.
     repair = (
@@ -868,6 +893,20 @@ async def invoke(host, ops, name, args):
             ):
                 return dict(error="扩展预算超限，请查询 get_evolve_budget")
             d.update(algorithm=alg, rounds=rounds)
+            if "memoryTaskId" in args:
+                try:
+                    task_id = evolve_memory.normalize_task_id(args["memoryTaskId"])
+                except evolve_memory.MemoryError_ as exc:
+                    return dict(error=str(exc))
+                cfg = dict(d.get("memory") or {"enabled": False, "taskId": ""})
+                cfg["taskId"] = task_id
+                if task_id:
+                    cfg["enabled"] = True
+                d["memory"] = cfg
+            if "memory" in args:
+                cfg = dict(d.get("memory") or {"enabled": False, "taskId": ""})
+                cfg["enabled"] = bool(args["memory"])
+                d["memory"] = cfg
             if d["kind"] == "codec":
                 if sample:
                     d["input"] = sample

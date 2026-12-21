@@ -7,7 +7,7 @@ import threading
 
 from . import prompt_sd, runtime_client, artifacts, agent_tools, output_files
 from . import lab, diagram, setup_sd, structures, assist, composer
-from . import recovery, quick_review, sd_runner, evolve_algorithms as algorithms
+from . import recovery, quick_review, sd_runner, evolve_algorithms as algorithms, evolve_memory
 import asyncio, uuid, logging, time, math
 import json
 import re
@@ -415,6 +415,15 @@ def composer_controls(state):
         }.get((d or {}).get("status"), "看板")
         picks.append(simple(board_label, "ed_board", openPanel="notebook",
                             **({} if design.reusable(state) else {"icon": "chart-column"})))
+        memory_on = bool((d.get("memory") or {}).get("enabled")) if d else bool(state.get("next_memory"))
+        picks.append(simple("任务记忆：开" if memory_on else "任务记忆：关", "ed_memory"))
+        if d:
+            memory_status = evolve_memory.status(d)
+            if memory_status["entries"]:
+                picks.append(simple(
+                    "清除记忆",
+                    "ed_memory_clear_" + evolve_memory.task_key(memory_status["taskId"])[:12],
+                ))
         line = row(*picks, gap="none", wrap=True)
         if not d or not d["step"]:
             if d.get("fork_error"):
@@ -1811,6 +1820,41 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 if job.get("runtimeVersion"):
                     source += " · " + runtime_client.runtime_label(job)
                 blocks.append(muted(source))
+        memory_status = (
+            evolve_memory.status(d) if d else dict(
+                enabled=bool(state.get("next_memory")), taskId="", entries=0, chars=0,
+                maxChars=evolve_memory.MAX_SUMMARY_CHARS,
+                maxEntryChars=evolve_memory.MAX_ENTRY_CHARS,
+                maxEntries=evolve_memory.MAX_ENTRIES,
+            )
+        )
+        memory_key = (
+            evolve_memory.task_key(memory_status["taskId"])[:12]
+            if memory_status.get("taskId") else ""
+        )
+        memory_actions = [
+            action("关闭任务记忆" if memory_status["enabled"] else "开启任务记忆",
+                   "ed_memory", type="text")
+        ]
+        if memory_status["entries"] and memory_key:
+            memory_actions.append(
+                action("清除任务记忆", "ed_memory_clear_" + memory_key, type="text"))
+        memory_detail = (
+            "任务 " + memory_status["taskId"][:32] if memory_status.get("taskId")
+            else "按任务标识或目标自动隔离"
+        )
+        memory_detail += (
+            f" · 已记录 {memory_status['entries']} 条 / 上限 {memory_status['maxEntries']} 条"
+            f" · 摘要 {memory_status['chars']} / {memory_status['maxChars']} 字"
+            f" · 单条上限 {memory_status['maxEntryChars']} 字"
+        )
+        blocks.append(card(column(
+            section("任务记忆", tag("已开启" if memory_status["enabled"] else "关闭",
+                                    "success" if memory_status["enabled"] else "default")),
+            muted(memory_detail),
+            row(*memory_actions, wrap=True, gap="sm"),
+            gap="sm",
+        )))
         history = state.get("experiments", [])
         if history:
             blocks.append(
@@ -3414,6 +3458,24 @@ def update(state, key, value):
         return True
     if key == "ed_board":
         state["page"] = "evolve"
+        return True
+    if key == "ed_memory":
+        d = state.get("design")
+        if d:
+            cfg = dict(d.get("memory") or {"enabled": False, "taskId": ""})
+            cfg["enabled"] = not bool(cfg.get("enabled"))
+            d["memory"] = cfg
+        else:
+            state["next_memory"] = not bool(state.get("next_memory"))
+        return True
+    if key.startswith("ed_memory_clear_"):
+        d = state.get("design")
+        if not d:
+            return False
+        task_id = evolve_memory.task_id_for(d)
+        if key[len("ed_memory_clear_"):] != evolve_memory.task_key(task_id)[:12]:
+            return False
+        evolve_memory.clear(d)
         return True
     if key == "ed_algorithm" and isinstance(value, str) and algorithms.is_registered(value):
         d = state.get("design")

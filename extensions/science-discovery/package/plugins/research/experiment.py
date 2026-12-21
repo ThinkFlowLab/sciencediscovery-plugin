@@ -466,6 +466,7 @@ def create(s, q, flags=None):
         history = {**s.get("sd_history", {}), old["id"]: summary(old)}
         s["sd_history"] = dict(list(history.items())[-64:])
     flags = flags or {}
+    pending_memory = s.pop("next_memory", False)
     s.update(page="evolve", mode="evolve")
     k = kind(q)
     alg = flags.get("algorithm", preferred_algorithm(s))
@@ -492,7 +493,7 @@ def create(s, q, flags=None):
     )
     memory_error = flags.get("memoryError")
     memory_task = flags.get("memoryTask", "")
-    enabled_memory = bool(flags.get("memory") or memory_task)
+    enabled_memory = bool(flags.get("memory") or memory_task or pending_memory is True)
     d["memory"] = dict(enabled=enabled_memory and not memory_error, taskId=memory_task)
     if memory_error:
         d["error"] = memory_error
