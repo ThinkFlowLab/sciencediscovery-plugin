@@ -108,3 +108,44 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(payload["permissionEpoch"]["mounts"], [dict(source="workspace", mode="read-write")])
             self.assertEqual(payload["permissionEpoch"]["networkPolicy"], "none")
             self.assertNotIn("workspaceExternalRoot", payload)
+
+    def test_dispatch_keeps_files_the_runner_says_it_wrote(self):
+        """The runner snapshots the workspace before and after the shell and names
+        the files it created or modified (upstream shell-session-manager.ts:504-509).
+        The plugin used to drop those two fields; they are what the turn-files
+        list under the reply is built from."""
+        ok = dict(executionId="operation", exitCode=0, stdout="", stderr="", sandbox="bubblewrap",
+                  networkPolicy="none", kernelMode="ephemeral")
+        written = dict(ok, createdFiles=["report.md", "src/plot.py"],
+                       modifiedFiles=["data.csv"])
+        with patch.object(runner, "request", return_value=written):
+            result = runner.dispatch(self.b, "python plot.py", "operation")
+        self.assertEqual(result["createdFiles"], ["report.md", "src/plot.py"])
+        self.assertEqual(result["modifiedFiles"], ["data.csv"])
+        # A runner that does not report them (older runner) still yields the two keys.
+        with patch.object(runner, "request", return_value=ok):
+            result = runner.dispatch(self.b, "pwd", "operation")
+        self.assertEqual(result["createdFiles"], [])
+        self.assertEqual(result["modifiedFiles"], [])
+        # Only lists of strings are kept; anything else is read as "nothing reported".
+        with patch.object(runner, "request", return_value=dict(ok, createdFiles="report.md")):
+            result = runner.dispatch(self.b, "pwd", "operation")
+        self.assertEqual(result["createdFiles"], [])
+
+    async def test_another_session_s_run_is_not_recorded_on_this_turn(self):
+        """Upstream turn-files.ts:206-210 leaves a remote host's and a subagent's
+        executions out of the turn's file list: their paths are relative to
+        another workspace, so the row would fail to open or open a same-named
+        file of the session's own. The plugin has no remote runs; a subagent is
+        another session, and run() only records onto the turn in flight for the
+        calling session, so its files never reach the main turn's executions."""
+        self.turn["executions"] = [dict(createdFiles=["main.md"], modifiedFiles=[], success=True)]
+        other = NS(session_context=NS(session_id="web_" + uuid.uuid4().hex, metadata={}),
+                   tool=NS(check=AsyncMock(return_value=NS(decision="allow"))))
+        with patch.object(runner, "capability", return_value=dict(ready=True)), \
+                patch.object(runner, "dispatch") as send:
+            result = await runner.run(self.host, other, self.turn, "pwd", self.b)
+        self.assertEqual(result["error"], "RUNNER_BINDING_INVALID")
+        self.assertFalse(result["executed"])
+        send.assert_not_called()
+        self.assertEqual([f["createdFiles"] for f in self.turn["executions"]], [["main.md"]])
