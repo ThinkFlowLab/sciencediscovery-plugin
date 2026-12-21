@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mcp.server.fastmcp import FastMCP
 from research.literature import public_biomed_mcp, uniprot_mcp, llm_wiki_mcp
 from research.literature.http_errors import attach_tool_failure_envelopes
+from research.literature.tool_contract import attach_tool_input_validation
 
 # Original manifests (packages/mcp-sources/src/public-biomed.ts) expose these
 # two Europe PMC tools with a hyphen. FastMCP registers by decorator name, so
@@ -36,6 +37,7 @@ def build_server(excluded=()):
             # Only the managed stdio process receives this argument. Importing
             # the module for packaging/tests must always produce the full catalog.
             server.add_tool(f, name=ORIGINAL_TOOL_NAMES.get(contract, contract))
+    attach_tool_input_validation(server)
     attach_tool_failure_envelopes(server)
     return server
 
