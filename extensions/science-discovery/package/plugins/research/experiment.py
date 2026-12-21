@@ -226,6 +226,10 @@ def search_summary(job):
         result["blockedReservation"] = dict(job["blockedReservation"])
     if job.get("unscoredSources"):
         result["unscoredIndices"] = [node["index"] for node in job["unscoredSources"]]
+    if job.get("droppedExpansions"):
+        result["droppedExpansions"] = job["droppedExpansions"]
+    if job.get("droppedReasons"):
+        result["droppedReasons"] = list(job["droppedReasons"])
     return result
 
 

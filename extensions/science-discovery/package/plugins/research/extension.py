@@ -1820,6 +1820,18 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 if job.get("runtimeVersion"):
                     source += " · " + runtime_client.runtime_label(job)
                 blocks.append(muted(source))
+        dropped = 0
+        dropped_reasons = []
+        if d:
+            dropped_job = d.get("job") or {}
+            dropped = dropped_job.get("droppedExpansions") or d.get("droppedExpansions") or 0
+            dropped_reasons = dropped_job.get("droppedReasons") or d.get("droppedReasons") or []
+        if isinstance(dropped, int) and not isinstance(dropped, bool) and dropped > 0:
+            note = f"丢失 {dropped} 次扩展"
+            reasons = [str(x) for x in dropped_reasons if str(x).strip()][:2]
+            if reasons:
+                note += "：" + "；".join(r[:120] for r in reasons)
+            blocks.append(muted(note))
         memory_status = (
             evolve_memory.status(d) if d else dict(
                 enabled=bool(state.get("next_memory")), taskId="", entries=0, chars=0,

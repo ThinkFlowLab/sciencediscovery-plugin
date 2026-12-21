@@ -945,6 +945,8 @@ def run(d, data, generate, publish, cancel):
         **({"oversizedReplies": oversized} if oversized else {}),
         **split_rules(d), engineEvents=events,
         **({"unscoredSources": unscored} if unscored else {}),
+        **({"droppedExpansions": end["droppedExpansions"]} if end.get("droppedExpansions") else {}),
+        **({"droppedReasons": list(end.get("droppedReasons") or [])} if end.get("droppedReasons") else {}),
         searchStatus="budget_exhausted" if exhausted else end["status"],
         attempts=count, workers=workers, executionMode=mode,
         id=rid,
