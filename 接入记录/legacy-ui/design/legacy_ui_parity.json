@@ -1,0 +1,221 @@
+{
+  "upstream_commit": "3847d728a",
+  "plugin_baseline": "bc1e375 (0.9.244)",
+  "counts": {
+    "等价": 8,
+    "不适用": 3,
+    "一致": 4,
+    "依赖宿主": 4
+  },
+  "items": [
+    {
+      "id": "A1",
+      "group": "A",
+      "description": "桌面应用主壳（App 根组件、会话与侧栏组织）",
+      "source": "apps/desktop/src/App.tsx:export function App(",
+      "upstream_test": "apps/desktop/tests/boot-screens.test.tsx::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/extension.py",
+      "note": "插件复用 WorkSwarm 会话壳和消息流，研究入口在输入框下方与右侧面板；不复制 Electron 独立窗口",
+      "host_need": ""
+    },
+    {
+      "id": "A2",
+      "group": "A",
+      "description": "侧栏会话与项目列表",
+      "source": "apps/desktop/src/views/Sidebar.tsx:export function Sidebar(",
+      "upstream_test": "apps/desktop/tests/sidebar.test.tsx::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/extension.py",
+      "note": "会话/项目侧栏由宿主提供，插件不重复实现",
+      "host_need": ""
+    },
+    {
+      "id": "A3",
+      "group": "A",
+      "description": "输入框、队列、附件托盘",
+      "source": "apps/desktop/src/views/Composer.tsx:export function Composer(",
+      "upstream_test": "apps/desktop/tests/composer.test.tsx::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/extension.py",
+      "note": "输入框、队列、附件与权限卡由宿主 native composer 提供；插件只在 input.below 放模式条",
+      "host_need": ""
+    },
+    {
+      "id": "A4",
+      "group": "A",
+      "description": "工作区文件树构建与搜索",
+      "source": "apps/desktop/src/app/file-tree.ts:export function buildFileTree",
+      "upstream_test": "apps/desktop/tests/",
+      "judgment": "不适用",
+      "plugin_location": "package/plugins/research/extension.py",
+      "note": "插件环境没有 SD 桌面文件树部件，宿主未开放文件树槽位；预览从「预览」页/工作区文件入口进入",
+      "host_need": "R2"
+    },
+    {
+      "id": "A5",
+      "group": "A",
+      "description": "多标签预览状态",
+      "source": "apps/desktop/src/app/preview-tabs.ts:export interface TabState",
+      "upstream_test": "apps/desktop/tests/document-cache.test.ts::",
+      "judgment": "不适用",
+      "plugin_location": "package/plugins/research/extension.py",
+      "note": "插件不使用 SD 多标签预览状态，右侧阅读器一次展示一个预览或研究包面板",
+      "host_need": "R2"
+    },
+    {
+      "id": "A6",
+      "group": "A",
+      "description": "左右面板可拖拽分栏与宽度",
+      "source": "apps/desktop/src/app/panel-split.ts:export const LIST_DEFAULT_WIDTH",
+      "upstream_test": "apps/desktop/tests/sidebar-width.test.ts::",
+      "judgment": "不适用",
+      "plugin_location": "package/plugins/research/extension.py",
+      "note": "面板宽度/分栏由宿主 shell 控制，插件无对应状态",
+      "host_need": ""
+    },
+    {
+      "id": "B1",
+      "group": "B",
+      "description": "文档预览类型分发（Markdown/JSON/CSV/代码/HTML/图片/PDF）",
+      "source": "apps/desktop/src/views/DocumentPreview.tsx:export function DocumentPreview(",
+      "upstream_test": "apps/desktop/tests/document-preview.test.tsx::",
+      "judgment": "一致",
+      "plugin_location": "reader/index.tsx",
+      "note": "插件阅读器从原版 apps/desktop/src 构建，包含相同 DocumentPreview 类型分发",
+      "host_need": ""
+    },
+    {
+      "id": "B2",
+      "group": "B",
+      "description": "XLSX 工作簿多 Sheet 渲染与切换",
+      "source": "apps/desktop/src/views/DocumentPreview.tsx:function WorkbookView",
+      "upstream_test": "apps/desktop/tests/xlsx.test.ts::",
+      "judgment": "一致",
+      "plugin_location": "reader/index.tsx",
+      "note": "插件阅读器包含原版 WorkbookView，支持 XLSX 多 Sheet 切换",
+      "host_need": ""
+    },
+    {
+      "id": "B3",
+      "group": "B",
+      "description": "PDB/CIF 等分子结构三维渲染",
+      "source": "apps/desktop/src/views/StructureViewer.tsx:export default function StructureViewer",
+      "upstream_test": "apps/desktop/tests/document-preview.test.tsx::",
+      "judgment": "一致",
+      "plugin_location": "reader/StructureViewer.tsx",
+      "note": "插件结构阅读器/ Mol* 复用原版三维渲染与交互，原有 check_reader/check_molstar 覆盖",
+      "host_need": ""
+    },
+    {
+      "id": "B4",
+      "group": "B",
+      "description": "阅读字号持久化与全屏/放大控件",
+      "source": "apps/desktop/src/views/ReaderFontControls.tsx:export function ReaderFontControls",
+      "upstream_test": "apps/desktop/tests/reader-font.test.ts::",
+      "judgment": "依赖宿主",
+      "plugin_location": "reader/StructureViewer.tsx",
+      "note": "宿主拒绝 fullscreen API，结构查看改为阅读器内放大；Markdown 字号控件未接入插件阅读器，缺少可持久化的宿主阅读器设置接口",
+      "host_need": "R1"
+    },
+    {
+      "id": "B5",
+      "group": "B",
+      "description": "Markdown 渲染与引用芯片",
+      "source": "apps/desktop/src/Markdown.tsx:export const Markdown = memo",
+      "upstream_test": "apps/desktop/tests/document-preview.test.tsx::",
+      "judgment": "一致",
+      "plugin_location": "reader/Report.tsx",
+      "note": "插件阅读器复用原版 Markdown 渲染和引用芯片",
+      "host_need": ""
+    },
+    {
+      "id": "C1",
+      "group": "C",
+      "description": "完整系统设置对话框（模型/搜索/记忆等分组）",
+      "source": "apps/desktop/src/views/SystemSettingsDialog.tsx:export type SettingsGroup",
+      "upstream_test": "apps/desktop/tests/about-settings.test.tsx::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/extension.py",
+      "note": "完整设置页由宿主设置界面承接，插件只注册自己的面板/卡片",
+      "host_need": ""
+    },
+    {
+      "id": "C2",
+      "group": "C",
+      "description": "轨迹时间线与事件筛选视图",
+      "source": "apps/desktop/src/views/Trajectory.tsx:function atBottom",
+      "upstream_test": "apps/desktop/tests/trajectory-view.test.tsx::",
+      "judgment": "依赖宿主",
+      "plugin_location": "package/plugins/research/extension.py",
+      "note": "宿主有轨迹 UI，但默认 trajectory_ui.enabled=false 且系统插件无 trajectory ops，插件事件不能进入宿主时间线",
+      "host_need": "R3"
+    },
+    {
+      "id": "C3",
+      "group": "C",
+      "description": "科学记忆卡片与溯源对话框",
+      "source": "apps/desktop/src/views/MemoryCardDialog.tsx:export type ErrorRecovery",
+      "upstream_test": "apps/desktop/tests/api-memory.test.ts::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/extension.py",
+      "note": "宿主 memory Portal 与插件右侧图谱面板承接；不另做 SD 桌面 MemoryCardDialog",
+      "host_need": ""
+    },
+    {
+      "id": "C4",
+      "group": "C",
+      "description": "成果对话框与导出",
+      "source": "apps/desktop/src/views/ArtifactDialog.tsx:export function ArtifactDialog",
+      "upstream_test": "apps/desktop/tests/artifact-directory.test.tsx::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/extension.py",
+      "note": "成果/版本/导出由插件右侧面板与宿主预览承接，不复制完整 SD 桌面对话框布局",
+      "host_need": ""
+    },
+    {
+      "id": "C5",
+      "group": "C",
+      "description": "研究包导出导入对话框",
+      "source": "apps/desktop/src/views/ResearchPackage.tsx:export interface PackageRequest",
+      "upstream_test": "apps/desktop/tests/document-cache.test.ts::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/artifacts.py",
+      "note": "研究包导出/只读查看在插件阅读器与面板提供；可写导入/跨会话副本受宿主会话接口限制",
+      "host_need": ""
+    },
+    {
+      "id": "C6",
+      "group": "C",
+      "description": "全屏图标控件",
+      "source": "apps/desktop/src/views/FullscreenIcon.tsx:export function FullscreenIcon",
+      "upstream_test": "apps/desktop/tests/document-preview.test.tsx::",
+      "judgment": "依赖宿主",
+      "plugin_location": "reader/StructureViewer.tsx",
+      "note": "宿主拒绝 fullscreen API，改用阅读器内「放大查看/退出放大」与 Esc 返回",
+      "host_need": "R1"
+    },
+    {
+      "id": "D1",
+      "group": "D",
+      "description": "阅读字号常量与默认值",
+      "source": "apps/desktop/src/app/reader-font.ts:export const READER_FONT_SIZES",
+      "upstream_test": "apps/desktop/tests/reader-font.test.ts::",
+      "judgment": "依赖宿主",
+      "plugin_location": "reader/StructureViewer.tsx",
+      "note": "reader 构建禁用 localStorage，Markdown 字号持久化未接入；宿主无阅读器字号设置接口",
+      "host_need": "R1"
+    },
+    {
+      "id": "D2",
+      "group": "D",
+      "description": "预览快照缓存",
+      "source": "apps/desktop/src/app/document-cache.ts:export ",
+      "upstream_test": "apps/desktop/tests/document-cache.test.ts::",
+      "judgment": "等价",
+      "plugin_location": "reader/index.tsx",
+      "note": "阅读器一次打开一个文件，切换文件即刷新状态；无需桌面多标签文档缓存",
+      "host_need": ""
+    }
+  ]
+}
