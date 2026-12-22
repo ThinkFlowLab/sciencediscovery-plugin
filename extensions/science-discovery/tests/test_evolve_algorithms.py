@@ -186,5 +186,36 @@ class AlgorithmRegistry(unittest.IsolatedAsyncioTestCase):
 
 
 
+    # ---- c3: panel registry information and parameter hints ----
+    def test_panel_lists_registered_algorithms_with_limits_and_command_hint(self):
+        state = dict(mode="evolve", page="evolve", active=0, branches=[dict(name="Q", notes=[])])
+        panel = str(extension.view(extension.PANEL, state))
+        for expected in ("已注册算法", "PUCT", "OpenEvolve", "PUCT 树搜索", "OpenEvolve 岛屿归档搜索",
+                         "16,000", "96,000", "128,000", "/evolve-design --algorithm"):
+            self.assertIn(expected, panel)
+
+    def test_panel_registry_information_follows_newly_registered_algorithm(self):
+        algorithms.register(algorithms.Algorithm(
+            name="gridprobe", label="GridProbe", method="gridprobe",
+            loader=lambda: FakeEngine, quiet_tokens=8_000, extended_tokens=64_000,
+            description="网格探针搜索"))
+        state = dict(mode="evolve", page="evolve", active=0, branches=[dict(name="Q", notes=[])])
+        panel = str(extension.view(extension.PANEL, state))
+        self.assertIn("GridProbe", panel)
+        self.assertIn("网格探针搜索", panel)
+        self.assertIn("64,000", panel)
+        self.assertNotIn("nope", str(algorithms.choices()))
+
+    def test_registry_infos_include_builtin_defaults_and_aliases(self):
+        infos = {item["name"]: item for item in algorithms.infos()}
+        self.assertEqual(set(infos) >= {"puct", "openevolve"}, True)
+        self.assertEqual(infos["puct"]["quietTokens"], 16_000)
+        self.assertEqual(infos["puct"]["extendedTokens"], 96_000)
+        self.assertEqual(infos["puct"]["aliases"], ["era"])
+        self.assertEqual(infos["openevolve"]["extendedTokens"], 128_000)
+        self.assertTrue(infos["openevolve"]["description"])
+
+
+
 if __name__ == "__main__":
     unittest.main()

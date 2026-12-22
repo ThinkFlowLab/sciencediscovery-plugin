@@ -170,6 +170,22 @@ def choices() -> list[tuple[str, str]]:
     return [(spec.name, spec.label) for spec in _registry.values()]
 
 
+def infos() -> list[dict]:
+    """Describe registered algorithms for the Evolve panel."""
+    ensure_loaded()
+    return [
+        {
+            "name": spec.name,
+            "label": spec.label,
+            "description": spec.description,
+            "quietTokens": spec.quiet_tokens,
+            "extendedTokens": spec.extended_tokens,
+            "aliases": list(spec.aliases),
+        }
+        for spec in _registry.values()
+    ]
+
+
 def get(name: str) -> Algorithm:
     ensure_loaded()
     canonical = canonical_name(name)

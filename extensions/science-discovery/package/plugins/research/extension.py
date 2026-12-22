@@ -1642,6 +1642,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
         if not d or not d["step"]:
             engine = algorithms.display(experiment.preferred_algorithm(state))
             auto = d.get("auto") if d else state.get("next_auto")
+            registry = algorithms.infos()
             blocks = [
                 section("实验进展", tag("等待任务" if mode == "evolve" else "尚未开始", "default")),
                 card(column(
@@ -1649,6 +1650,22 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     section("检查点", text("文本和压缩自动运行" if auto else "逐步确认")),
                     muted("程序实验需要逐步确认。实际运行后，这里会显示候选和评分。"),
                 )),
+                card(column(
+                    section("已注册算法", muted(f"{len(registry)} 个")),
+                    *[
+                        row(
+                            text(item["label"], strong=True),
+                            muted(item["description"] or item["name"]),
+                            muted(
+                                f"单次上限 {item['quietTokens']:,} / {item['extendedTokens']:,} tokens（思考关/开）"
+                            ),
+                            wrap=True,
+                        )
+                        for item in registry
+                    ],
+                    gap="sm",
+                )),
+                muted("算法可在「搜索算法」切换，或用 /evolve-design --algorithm <name> 指定。"),
                 muted("在主对话描述目标、约束和评分方法，或发送「实验清单：work/run.json」。"
                       if mode == "evolve" else "在主对话发送「程序演进实验」开始设计。"),
             ]
