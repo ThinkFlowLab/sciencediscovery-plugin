@@ -6,8 +6,11 @@ from types import SimpleNamespace
 from typing import Any
 from mcp.server.fastmcp import FastMCP
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from research import engines, experiment, ideas, memory, programs, setup_sd
+try:
+    from . import engines, experiment, ideas, memory, programs, setup_sd
+except ImportError:  # executed as a script inside the installed research package
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from research import engines, experiment, ideas, memory, programs, setup_sd
 
 SERVER = FastMCP("sdresearch")
 jobs = {}
@@ -133,6 +136,8 @@ async def engine_status(algorithm: str = "puct") -> dict[str, Any]:
             await asyncio.to_thread(engines.load, algorithm)
     except ModuleNotFoundError as exc:
         return dict(version=engines.VERSION, error=engines.diagnosis(exc))
+    except ValueError as exc:
+        return dict(version=engines.VERSION, algorithm=algorithm, ready=False, error=str(exc))
     return dict(version=engines.VERSION, algorithm=algorithm, ready=True)
 
 
@@ -162,7 +167,10 @@ async def evolve_probe(ticket: str) -> dict[str, Any]:
 @SERVER.tool()
 async def python_run(ticket: str) -> dict[str, Any]:
     """Run a user-confirmed numeric calculation in an isolated child."""
-    from research import computation
+    try:
+        from . import computation
+    except ImportError:
+        from research import computation
 
     payload = consume(ticket, "python_run")
     try:
