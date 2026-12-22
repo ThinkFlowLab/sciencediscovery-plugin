@@ -1,0 +1,98 @@
+{
+  "version_query": [
+    [
+      "science.discovery.brand",
+      "0.9.245",
+      "success"
+    ],
+    [
+      "science.discovery.research",
+      "0.9.245",
+      "success"
+    ]
+  ],
+  "sessions": {
+    "a": "web_1a29cff7dbc_83efcd3bb7e9",
+    "b": "web_1a29cff893b_97f81a709a3d"
+  },
+  "slot_contributions": {
+    "mode": true,
+    "notebook": true
+  },
+  "state_a": {
+    "mode": "evolve",
+    "page": "evolve"
+  },
+  "state_b": {
+    "mode": null,
+    "page": null
+  },
+  "panel_a_titles": [
+    "研究树",
+    "Evolve",
+    "成果",
+    "预览",
+    "文献",
+    "图谱",
+    "实验进展",
+    "搜索算法",
+    "PUCT",
+    "检查点",
+    "逐步确认",
+    "程序实验需要逐步确认。实际运行后，这里会显示候选和评分。"
+  ],
+  "panel_b_titles": [
+    "研究树",
+    "Evolve",
+    "成果",
+    "预览",
+    "文献",
+    "图谱",
+    "开始研究",
+    "已保存的研究",
+    "研究思路树",
+    "拆解问题，比较假设",
+    "程序演进实验",
+    "迭代优化，验证效果"
+  ],
+  "sessions_isolated": true,
+  "reader_render": {
+    "present": true,
+    "root_component": "Panel",
+    "target": {
+      "scope": "session",
+      "slot_id": "conversation.panel.right",
+      "package_id": "science.discovery.research",
+      "instance_key": "reader",
+      "session_id": "web_1a29cff7dbc_83efcd3bb7e9"
+    }
+  },
+  "after_reconnect": {
+    "a": true,
+    "b": true,
+    "a_titles_tail": [
+      "研究树",
+      "Evolve",
+      "成果",
+      "预览",
+      "文献",
+      "图谱",
+      "实验进展",
+      "搜索算法",
+      "PUCT",
+      "检查点"
+    ],
+    "b_titles_tail": [
+      "研究树",
+      "Evolve",
+      "成果",
+      "预览",
+      "文献",
+      "图谱",
+      "开始研究",
+      "已保存的研究",
+      "研究思路树",
+      "拆解问题，比较假设"
+    ]
+  }
+}
