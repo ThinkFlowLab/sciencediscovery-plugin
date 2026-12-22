@@ -1,0 +1,155 @@
+{
+  "version_query": [
+    [
+      "science.discovery.brand",
+      "0.9.245",
+      "success"
+    ],
+    [
+      "science.discovery.research",
+      "0.9.245",
+      "success"
+    ]
+  ],
+  "config_before": {
+    "free_search_ddg_enabled": "false",
+    "free_search_bing_enabled": "false",
+    "free_search_proxy_url": ""
+  },
+  "enabled": {
+    "ok": true,
+    "updated": [
+      "free_search_ddg_enabled",
+      "free_search_bing_enabled"
+    ],
+    "ddg": "true",
+    "bing": "true"
+  },
+  "search_enabled_turn": {
+    "send_ok": true,
+    "chat": [
+      "我联网搜索并抓取核验了 Python 官方网站首页（HTTP 200，页面标题为 “Welcome to Python.org”）。\n\n**官网首页链接：https://www.python.org/**\n\n- 来源说明：首页页面标题为“Welcome to Python.org”，页面上有“Download”“Docs”等入口；经抓取确认可正常访问。\n- 相关官方入口：Python 官方文档网站 https://docs.python.org/ ，下载页 https://www.python.org/downloads/ 。"
+    ],
+    "event_names": [
+      "chat.delta",
+      "chat.final",
+      "chat.llm_call_end",
+      "chat.llm_call_start",
+      "chat.output_phase",
+      "chat.processing_status",
+      "chat.reasoning",
+      "chat.tool_call",
+      "chat.tool_result",
+      "chat.tool_update",
+      "chat.usage_metadata",
+      "chat.usage_summary",
+      "context.usage",
+      "prompt_suggestion.ready",
+      "task.global_running"
+    ],
+    "tool_events": [
+      {
+        "event": "chat.reasoning",
+        "snippet": "{\"session_id\": \"web_1a29d002aae_ab0f4ba80a09\", \"content\": \" should use free_search or fetch\", \"execution_id\": \"d5b38008efd74737bcc1ccb8d58023b6\", \"output_phase_id\": \"cdb58a79669d4849ae9dd7afdb4a9a7a\", \"output_order\": {\"request_id\": \"req-afa95ca2e25f\", \"sequence\": 7}, \"timestamp\": 1797930369008.1824, \"request_id\": \"req-afa95ca2e25f\", \"agent_template_name\": \"sd-sciencediscovery\", \"runtime_event\": {\"worker_instance\": \"605d3513a0be4baca6df0cd27c756a38\", \"sequence\": 1068, \"dispatch_id\": \"82f8981203f7419c85a8db715cb13f28\"}}"
+      },
+      {
+        "event": "chat.reasoning",
+        "snippet": "{\"session_id\": \"web_1a29d002aae_ab0f4ba80a09\", \"content\": \". Let me call free_search\", \"execution_id\": \"d5b38008efd74737bcc1ccb8d58023b6\", \"output_phase_id\": \"cdb58a79669d4849ae9dd7afdb4a9a7a\", \"output_order\": {\"request_id\": \"req-afa95ca2e25f\", \"sequence\": 9}, \"timestamp\": 1797930369008.4573, \"request_id\": \"req-afa95ca2e25f\", \"agent_template_name\": \"sd-sciencediscovery\", \"runtime_event\": {\"worker_instance\": \"605d3513a0be4baca6df0cd27c756a38\", \"sequence\": 1070, \"dispatch_id\": \"82f8981203f7419c85a8db715cb13f28\"}}"
+      },
+      {
+        "event": "chat.tool_call",
+        "snippet": "{\"event_type\": \"chat.tool_call\", \"tool_call\": {\"name\": \"fetch_webpage\", \"arguments\": \"{\\\"max_chars\\\": 1500, \\\"timeout_seconds\\\": 30, \\\"url\\\": \\\"https://www.python.org/\\\"}\", \"tool_call_id\": \"call-4c0ccb2b-3147-4350-b811-2e6591f549bb\", \"call_goal\": \"核验 Python 官网首页\"}, \"output_phase_id\": \"cdb58a79669d4849ae9dd7afdb4a9a7a\", \"output_order\": {\"request_id\": \"req-afa95ca2e25f\", \"sequence\": 16}, \"timestamp\": 1797930369967.3735, \"agent_template_name\": \"sd-sciencediscovery\", \"execution_id\": \"d5b38008efd74737bcc1ccb8d58023b6\", \"session_id\": \"web_1a29d002aae_ab0f4ba80a09\", \"request_id\": \"req-afa95ca2e25f\", "
+      },
+      {
+        "event": "chat.tool_update",
+        "snippet": "{\"event_type\": \"chat.tool_update\", \"tool_name\": \"fetch_webpage\", \"tool_call_id\": \"call-4c0ccb2b-3147-4350-b811-2e6591f549bb\", \"arguments\": \"{\\\"max_chars\\\": 1500, \\\"timeout_seconds\\\": 30, \\\"url\\\": \\\"https://www.python.org/\\\"}\", \"status\": \"in_progress\", \"output_phase_id\": \"cdb58a79669d4849ae9dd7afdb4a9a7a\", \"output_order\": {\"request_id\": \"req-afa95ca2e25f\", \"sequence\": 17}, \"timestamp\": 1797930369967.471, \"execution_id\": \"d5b38008efd74737bcc1ccb8d58023b6\", \"session_id\": \"web_1a29d002aae_ab0f4ba80a09\", \"request_id\": \"req-afa95ca2e25f\", \"runtime_event\": {\"worker_instance\": \"605d3513a0be4baca6df0cd"
+      },
+      {
+        "event": "chat.tool_call",
+        "snippet": "{\"event_type\": \"chat.tool_call\", \"tool_call\": {\"name\": \"free_search\", \"arguments\": \"{\\\"max_results\\\": 5, \\\"query\\\": \\\"Python 官方网站 python.org\\\"}\", \"tool_call_id\": \"call-2583c1db-dbc4-4154-bca2-4df3db5fddba\", \"call_goal\": \"搜索 Python 官方网站\"}, \"output_phase_id\": \"cdb58a79669d4849ae9dd7afdb4a9a7a\", \"output_order\": {\"request_id\": \"req-afa95ca2e25f\", \"sequence\": 18}, \"timestamp\": 1797930369978.5002, \"agent_template_name\": \"sd-sciencediscovery\", \"execution_id\": \"d5b38008efd74737bcc1ccb8d58023b6\", \"session_id\": \"web_1a29d002aae_ab0f4ba80a09\", \"request_id\": \"req-afa95ca2e25f\", \"runtime_event\": {\"worker_i"
+      },
+      {
+        "event": "chat.tool_update",
+        "snippet": "{\"event_type\": \"chat.tool_update\", \"tool_name\": \"free_search\", \"tool_call_id\": \"call-2583c1db-dbc4-4154-bca2-4df3db5fddba\", \"arguments\": \"{\\\"max_results\\\": 5, \\\"query\\\": \\\"Python 官方网站 python.org\\\"}\", \"status\": \"in_progress\", \"output_phase_id\": \"cdb58a79669d4849ae9dd7afdb4a9a7a\", \"output_order\": {\"request_id\": \"req-afa95ca2e25f\", \"sequence\": 19}, \"timestamp\": 1797930369978.6477, \"execution_id\": \"d5b38008efd74737bcc1ccb8d58023b6\", \"session_id\": \"web_1a29d002aae_ab0f4ba80a09\", \"request_id\": \"req-afa95ca2e25f\", \"runtime_event\": {\"worker_instance\": \"605d3513a0be4baca6df0cd27c756a38\", \"sequence\": 10"
+      },
+      {
+        "event": "chat.tool_result",
+        "snippet": "{\"event_type\": \"chat.tool_result\", \"result\": \"URL: https://www.python.org/\\nStatus: 200\\nContent status: ok. Extracted source text is not independently verified. Check the requested entity and observation/publication time; never fill missing fields with adjacent values.\\nTitle: Welcome to Python.org\\nContent:\\n🐍⚡Support Python for everyone by grabbing a 30% discount on PyCharm-  ALL proceeds go to the Python Software Foundation!\\n[GET 30% OFF PYCHARM](https://jb.gg/ln1xxm)\\nGet Started\\nWhether you're new to programming or an experienced developer, it's easy to learn and use Python.\\n[Start wi"
+      },
+      {
+        "event": "chat.tool_result",
+        "snippet": "{\"event_type\": \"chat.tool_result\", \"result\": \"Free search results (Bing) for: Python 官方网站 python.org\\nContent status: ok. These are discovery candidates, not verified facts. Publication/market time is unverified until read at the source.\\n1. Welcome to Python .org\\n   URL: https://www.python.org/\\n   Snippet: The mission of the Python Software Foundation is to promote, protect, and advance the Python programming language, and to … Read more\\n2. Download Python | Python .org\\n   URL: https://www.python.org/downloads/\\n   Snippet: Starting with the Python 3.11.0, Python 3.10.7, and Python 3.9.14"
+      }
+    ],
+    "panel_tail": [
+      "开始研究",
+      "已保存的研究",
+      "研究思路树",
+      "拆解问题，比较假设",
+      "程序演进实验",
+      "迭代优化，验证效果",
+      "更多任务",
+      "⌄",
+      "调研、设计、分析、复核或写报告，按需选择。",
+      "在主对话发送「科研帮助」看示例。首次使用请到「设置 → 模型」选择模型。",
+      "分支与证据",
+      "主问题"
+    ]
+  },
+  "restored": {
+    "free_search_ddg_enabled": "false",
+    "free_search_bing_enabled": "false"
+  },
+  "search_disabled_turn": {
+    "send_ok": true,
+    "chat": [
+      "已经实际抓取到中国新闻网的首页并确认了内容；**注意：我并没有可用的网页搜索 API**。系统未配置付费搜索，DuckDuckGo 和 Bing 也未启用，因此我直接读取了新闻网站首页来获取今天的新闻。抓取时，该网站首页显示的日期为 2026-12-22。\n\n以下是一条今天的新闻链接：\n\n- **中共中央政治局常务委员会召开会议，研究部署甘肃会宁抗震救灾工作**（2026-12-22）\n  https://www.chinanews.com.cn/gn/2026/12-22/10752856.shtml\n\n说明：标题和日期来自中国新闻网首页在该日期的新闻列表；我原本想再打开正文核对，但本轮的网页抓取次数已经用完，因此没能读取正文内容。首页还列出了其他 2026-12-22 的新闻，例如“中国成功发射微厘空间低轨卫星系统07组01星、02星”和“我国快递年业务量首次突破2000亿件”。如果你需要其中哪一条的链接，可以告诉我。"
+    ],
+    "event_names": [
+      "chat.llm_call_end",
+      "chat.llm_call_start",
+      "chat.output_phase",
+      "chat.processing_status",
+      "chat.reasoning",
+      "chat.tool_call",
+      "chat.tool_result",
+      "chat.tool_update",
+      "chat.usage_metadata",
+      "context.usage",
+      "task.global_running"
+    ],
+    "tool_events": [
+      {
+        "event": "chat.reasoning",
+        "snippet": "{\"session_id\": \"web_1a29d00b975_5a8bc10e306c\", \"content\": \" call fetch_webpage\", \"execution_id\": \"ca0f0b056c864ad39a66eac2f3929ba1\", \"output_phase_id\": \"9f536844886a477dac3f2af9e1921e44\", \"output_order\": {\"request_id\": \"req-9a4da57c8371\", \"sequence\": 98}, \"timestamp\": 1797930408097.256, \"request_id\": \"req-9a4da57c8371\", \"agent_template_name\": \"sd-sciencediscovery\", \"runtime_event\": {\"worker_instance\": \"605d3513a0be4baca6df0cd27c756a38\", \"sequence\": 1235, \"dispatch_id\": \"cff514b340b746ab8671b9064a298abe\"}}"
+      },
+      {
+        "event": "chat.reasoning",
+        "snippet": "{\"session_id\": \"web_1a29d00b975_5a8bc10e306c\", \"content\": \" is no free_search\", \"execution_id\": \"ca0f0b056c864ad39a66eac2f3929ba1\", \"output_phase_id\": \"9f536844886a477dac3f2af9e1921e44\", \"output_order\": {\"request_id\": \"req-9a4da57c8371\", \"sequence\": 177}, \"timestamp\": 1797930411295.7974, \"request_id\": \"req-9a4da57c8371\", \"agent_template_name\": \"sd-sciencediscovery\", \"runtime_event\": {\"worker_instance\": \"605d3513a0be4baca6df0cd27c756a38\", \"sequence\": 1316, \"dispatch_id\": \"cff514b340b746ab8671b9064a298abe\"}}"
+      }
+    ],
+    "panel_tail": [
+      "研究思路树",
+      "拆解问题，比较假设",
+      "程序演进实验",
+      "迭代优化，验证效果",
+      "更多任务",
+      "⌄",
+      "调研、设计、分析、复核或写报告，按需选择。",
+      "在主对话发送「科研帮助」看示例。首次使用请到「设置 → 模型」选择模型。",
+      "分支与证据",
+      "主问题"
+    ]
+  },
+  "enabled_calls": [
+    [
+      "fetch_webpage",
+      "{\"max_chars\": 1500, \"timeout_seconds\": 30, \"url\": \"https://www.python.org/\"}"
+    ],
+    [
+      "free_search",
+      "{\"max_results\": 5, \"query\": \"Python 官方网站 python.org\"}"
+    ]
+  ],
+  "enabled_denied": []
+}

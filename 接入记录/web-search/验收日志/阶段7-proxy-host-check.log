@@ -1,0 +1,16 @@
+{
+  "free_search_proxy": {
+    "external_bypass": false,
+    "localhost_bypass": true,
+    "huawei_bypass": true,
+    "external_applied": true,
+    "local_applied": false
+  },
+  "free_search_no_proxy_configured": true,
+  "global_proxy": {
+    "external": "http://127.0.0.1:3128",
+    "localhost": null,
+    "no_proxy_suffix": null,
+    "unconfigured": null
+  }
+}

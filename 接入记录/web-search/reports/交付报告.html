@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>联网搜索 真机验收报告</title>
+<style>body{font-family:system-ui,'PingFang SC','Microsoft YaHei',sans-serif;max-width:1100px;margin:2rem auto;padding:0 1.2rem;line-height:1.65;color:#1d2b3a}table{border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #ccd6e0;padding:.45rem .6rem;vertical-align:top;text-align:left;font-size:.92rem}th{background:#eef4fa}h1{margin-bottom:.2rem}h2{margin-top:2rem;border-left:4px solid #2f6fb3;padding-left:.5rem}.meta{color:#4b5d70;font-size:.92rem}code{background:#f2f5f8;padding:.05rem .25rem;border-radius:4px}</style></head>
+<body><h1>联网搜索 真机验收报告</h1>
+<p class="meta">验收日期：2026-12-22　|　插件版本：0.9.245　|　宿主：WorkSwarm v0.2.11.beta1（独立隔离实例 ws://127.0.0.1:24000/ws；共享宿主未改动）　|　系统：Linux (WSL2)</p>
+<p class="meta">原版 SD：<code>3847d728a</code>　|　分支/提交：<code>feat/web-search-parity</code> / <code>a7989c1（代码 9e30c5b）</code>　|　包 SHA-256：<code>e91288aef568d3d6c22fb18478fd0724c8cce6aa3073cf228ac3e57d379ba9c0</code></p>
+<h2>第 0 章 摘要</h2>
+<p>按接入流程完成联网搜索阶段 1–9：原版清单 23 项、对照 23 项（等价 10 / 不适用 6 / 依赖宿主 2 / 可直接补齐 5）；方案确定直接使用 WorkSwarm 原生搜索/抓取能力，修复插件 ALLOWED 缺少宿主实际工具名 free_search/mcp_free_search/mcp_fetch_webpage 与提示词按实际工具名替换（c1），新增 5 项单测全过、全量 518 项仅基线 test_numeric 1 错误；真机验证宿主免费引擎开关/代理字段持久化、真实模型调用 free_search+fetch_webpage 成功、全部关闭时明确提示无可用搜索 API，以及 NO_PROXY 绕过；缓存 TTL 与三类代理 CRUD/MCP 独立代理策略记依赖宿主 R1/R2。</p>
+<p>检查点统计：通过 6；真机未验证 1；有缺陷 0；缺界面入口 0；等宿主接口 2（共 9 项）。</p>
+<h3>用例结论</h3><table><thead><tr><th>用例</th><th>名称</th><th>结论</th><th>证据 / 说明</th></tr></thead><tbody>
+<tr><td>E2E-WEB-01</td><td>联网搜索全配置与生效</td><td>部分通过</td><td>web_config_real.json：config.set free_search_ddg_enabled 持久化 true→false 并恢复；web_real_chat.json：开启 DDG/Bing 后真实模型调用 free_search+fetch_webpage（无插件拒绝），返回 python.org 页面核验；全部关闭后模型明确说明「没有可用的网页搜索 API，DuckDuckGo 和 Bing 未启用」；Key 脱敏由宿主设置页 password 输入与 configured/not configured 管理；失败回退仅宿主源码核对，未在真实故障网络下注入</td></tr>
+<tr><td>E2E-PROXY-01</td><td>网络代理全配置与路由</td><td>受限待宿主接口</td><td>web_config_real.json proxy_toggle：free_search_proxy_url 设置/恢复成功；proxy_host_check.json：FREE_SEARCH_PROXY_URL 外部走代理、localhost/.huawei.com 由 NO_PROXY 绕过，全局 http(s)_proxy/NO_PROXY 路由正确；宿主 config.get 仅 1 个代理字段，无三类代理 CRUD/连通性测试/Web 与 MCP 独立代理策略（R2）</td></tr></tbody></table>
+<h2>第 1 章 安装</h2>
+<p>通过网关 extensions.v2.install 在隔离宿主安装 ScienceDiscovery-0.9.245.zip；extensions.v2.query 确认两个成员均为 0.9.245 success。</p>
+<h2>第 2 章 功能验收</h2>
+<table><thead><tr><th>序号</th><th>检查点</th><th>结果</th><th>证据</th><th>说明</th></tr></thead><tbody>
+<tr><td>01</td><td>原版盘点与能力对照</td><td>通过</td><td>design/web_search_features.{md,json}（23 项）；design/web_search_parity.{md,json}（等价 10/不适用 6/依赖宿主 2/可直接补齐 5）</td><td>方案口径：直接使用宿主能力</td></tr>
+<tr><td>02</td><td>插件放行宿主搜索/抓取工具与提示词适配（c1）</td><td>通过</td><td>验收日志/c1-宿主联网工具接入-改动前.log（11 failures）、-改动后.log（5 tests OK）、-全量.log（518 tests，仅基线 test_numeric 失败）；tests/test_web_search_host.py</td><td>ALLOWED 含 free_search/mcp_free_search/fetch_webpage/mcp_fetch_webpage，仍拒绝 paid_search；workspace 提示词按实际工具名替换</td></tr>
+<tr><td>03</td><td>宿主免费引擎开关与密钥字段配置</td><td>通过</td><td>web_config_real.json config_before/toggle_on/toggle_restore：free_search_ddg_enabled 持久化并恢复 false；配置含 jina/bocha/perplexity/serper key 字段（当前均空）；宿主前端凭证弹窗对 *_key 使用 type=password（main-X0vdFwBe.js）</td><td>free_search_bing_enabled 同样可设置/恢复为 false</td></tr>
+<tr><td>04</td><td>开启搜索后的真实检索与抓取</td><td>通过</td><td>web_real_chat.json search_enabled_turn：模型工具调用含 free_search、fetch_webpage，最终回答给出 https://www.python.org/ 并说明 HTTP 200/页面标题；enabled_calls 记录具体调用参数；enabled_denied=[]</td><td>插件工具检查未拦截宿主工具</td></tr>
+<tr><td>05</td><td>全部搜索关闭时的边界提示</td><td>通过</td><td>web_real_chat.json search_disabled_turn：模型先 tool_search 未发现搜索工具，仅用 fetch_webpage 读取页面，并明确说明 DuckDuckGo/Bing 未启用、无可用网页搜索 API</td><td>未伪造搜索结果</td></tr>
+<tr><td>06</td><td>搜索引擎失败回退（真实故障注入）</td><td>已开发，真机未验证</td><td>宿主源码：jiuwenswarm/agents/harness/common/tools/search_tools.py:302-360 run_free_search_structured、openjiuwen/harness/tools/web/free_search.py、mcp_toolkits.py:72-78 全部关闭不注册工具；本轮未构造网络故障</td><td>缺验证条件：需断网/引擎失败环境</td></tr>
+<tr><td>07</td><td>代理字段与 noProxy 绕过</td><td>通过</td><td>web_config_real.json proxy_toggle（free_search_proxy_url 设置 http://127.0.0.1:3128 后读取并恢复空）；proxy_host_check.json（外部不绕过、localhost/.huawei.com 绕过；全局代理对 example.org 后缀与 localhost 绕过）</td><td>使用宿主 0.2.11.beta1 实际模块检查</td></tr>
+<tr><td>08</td><td>三类代理 CRUD、连通性测试与 Web/MCP 独立代理策略</td><td>等宿主开放接口</td><td>design/D3_依赖WorkSwarm.md R2；config.get 仅 free_search_proxy_url；宿主前端无代理 CRUD/连通性测试；openjiuwen UrlUtils 仅环境变量全局代理</td><td>E2E-PROXY-01 受限部分</td></tr>
+<tr><td>09</td><td>搜索缓存 TTL 配置</td><td>等宿主开放接口</td><td>design/D3_依赖WorkSwarm.md R1；宿主 config.get 无搜索缓存字段、设置页无缓存 TTL</td><td>原版 B2 项，插件不重复实现</td></tr></tbody></table>
+<h2>第 3 章 尚未通过</h2>
+<table><thead><tr><th>编号</th><th>功能/项</th><th>原因与类别</th><th>下一步</th></tr></thead><tbody>
+<tr><td>R1</td><td>搜索缓存 TTL 配置</td><td>等宿主开放接口：宿主 config.get/config 面板无搜索缓存字段</td><td>请宿主提供搜索缓存 TTL 配置字段与设置项</td></tr>
+<tr><td>R2</td><td>三类代理 CRUD/连通性/Web 与 MCP 独立代理策略</td><td>等宿主开放接口：宿主仅有 free_search_proxy_url 与环境变量级全局代理/NO_PROXY，无代理 CRUD/连通性 RPC 与 MCP 独立代理字段</td><td>请宿主提供代理配置 CRUD、连通性测试及分模块代理策略接口</td></tr>
+<tr><td>W1</td><td>搜索引擎失败回退真机注入</td><td>只缺验证条件：本轮未制造网络/引擎失败环境；宿主源码实现单/多引擎失败处理与全部关闭不注册工具</td><td>在断网或屏蔽引擎域名的环境复验错误信息和回退</td></tr></tbody></table>
+<h2>第 4 章 附录</h2><ul><li>阶段 1 清单：接入记录/web-search/design/web_search_features.{md,json}（23 项）</li>
+<li>阶段 2 对照：接入记录/web-search/design/web_search_parity.{md,json}（等价 10/不适用 6/依赖宿主 2/可直接补齐 5）</li>
+<li>阶段 3/4：D1_分类定路与开发顺序.md、D2_开发方案.md、D3_依赖WorkSwarm.md（R1 缓存 TTL、R2 代理）</li>
+<li>提交：9e30c5b c1 工具放行与提示词；52149f1 文档；a7989c1 版本 0.9.245</li>
+<li>全量测试：518 项，唯一失败 test_workspace.Workspace.test_numeric（环境基线）</li>
+<li>真机证据：reports/真机证据-20261222/web_config_real.json、web_real_chat.json、proxy_host_check.json</li></ul>
+<p>本报告采用网关配置/聊天事件、会话历史与宿主源码/单元证据，未生成真机截图；无截图原因：验收环境为无图形桌面的 WSL2，配置与搜索链路通过 WebSocket 事件取证。</p>
+</body></html>

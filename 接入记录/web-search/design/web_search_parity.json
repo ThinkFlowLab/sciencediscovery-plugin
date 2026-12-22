@@ -5,7 +5,7 @@
     "等价": 10,
     "不适用": 6,
     "依赖宿主": 2,
-    "可直接补齐": 5
+    "一致": 5
   },
   "items": [
     {
@@ -201,10 +201,11 @@
       "description": "提示词改用产品 web_search/web_fetch 并忽略宿主推荐",
       "source": "services/api/src/agent-run/jiuwenswarm-agent.ts:ScienceDiscovery's `web_search` and `web_fetch` tools",
       "upstream_test": "services/api/src/agent-run/jiuwenswarm-agent.test.ts::",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "package/plugins/research/prompt_sd.py:58",
       "note": "原版替换提示词为自家工具名；插件改为按宿主实际工具名（free_search/fetch_webpage/web_search/web_fetch）替换工作区网页提示",
-      "host_need": ""
+      "host_need": "",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "C3",
@@ -223,10 +224,11 @@
       "description": "产品工具名与宿主工具名映射表",
       "source": "services/api/src/agent-run/jiuwenswarm-agent.ts:export const JIUWENSWARM_WEB_TOOLS",
       "upstream_test": "services/api/src/agent-run/jiuwenswarm-agent.test.ts::",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "package/plugins/research/extension.py:64",
       "note": "插件 ALLOWED 原缺少宿主实际工具名 free_search/mcp_free_search/mcp_fetch_webpage；已补齐并保持 paid_search 拒绝",
-      "host_need": ""
+      "host_need": "",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "D1",
@@ -234,10 +236,11 @@
       "description": "原版搜索引擎适配测试",
       "source": "packages/data-source/src/web/native/providers.test.ts:test(",
       "upstream_test": "packages/data-source/src/web/native/providers.test.ts::",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "tests/test_web_search_host.py",
       "note": "新增插件测试覆盖 host 工具名放行、付费搜索拒绝、提示词按实际工具名替换与无工具声明",
-      "host_need": ""
+      "host_need": "",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "D2",
@@ -245,10 +248,11 @@
       "description": "原版供应商契约测试",
       "source": "packages/data-source/src/web/native/provider-contract.test.ts:test(",
       "upstream_test": "packages/data-source/src/web/native/provider-contract.test.ts::",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "tests/test_web_search_host.py",
       "note": "同上，新增测试覆盖搜索/抓取工具组合与不可用分支",
-      "host_need": ""
+      "host_need": "",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "D3",
@@ -256,10 +260,12 @@
       "description": "原版设置 API 测试",
       "source": "services/api/src/web-settings-api.test.ts:test(",
       "upstream_test": "services/api/src/web-settings-api.test.ts::",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "tests/test_web_search_host.py",
       "note": "新增测试覆盖 permitted 与提示词分支；宿主设置 API 真机证据单列",
-      "host_need": ""
+      "host_need": "",
+      "judgment_before": "可直接补齐"
     }
-  ]
+  ],
+  "after_implementation": true
 }

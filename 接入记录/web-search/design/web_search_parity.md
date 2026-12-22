@@ -1,9 +1,9 @@
-# 联网搜索 - 能力对照表（阶段 2）
+# 联网搜索 - 能力对照表（阶段 2 / 实施后）
 
-- 原版 SD `3847d728a`；插件基线 `bc1e375`（0.9.244）；共 23 项
-- 判断：不适用 6、依赖宿主 2、可直接补齐 5、等价 10
+- 原版 SD `3847d728a`；插件基线 `bc1e375`；共 23 项；已按实施后结果更新：可直接补齐 0（原 5 项已补齐）
+- 判断：一致 5、不适用 6、依赖宿主 2、等价 10
 
-| 编号 | 功能点 | 判断 | 插件现状（源码位置） | 说明 | 宿主接口需求 |
+| 编号 | 功能点 | 判断（实施后） | 插件现状（源码位置） | 说明 | 宿主接口需求 |
 | --- | --- | --- | --- | --- | --- |
 | A1 | 产品 web_search/web_fetch 工具注册与工作区接入 | 等价 | `package/plugins/research/extension.py:64` | 方案确定直接使用宿主联网搜索；插件在 ALLOWED 放行宿主搜索/抓取工具，在 prompt_sd 中要求先检索再抓取 | — |
 | A2 | 免费搜索引擎类型、顺序、并发集合与兜底集合 | 不适用 | — | 插件环境不实现 SD 的 FreeSearchEngine 类型与并发集合；宿主有自己的免费引擎开关（FREE_SEARCH_DDG_ENABLED/BING） | — |
@@ -22,9 +22,9 @@
 | B4 | Web 配置适配器：字段、读取、补丁与校验 | 等价 | `package/plugins/research/extension.py:64` | 宿主 config.get/config.set 管理搜索开关与密钥字段（JINA/BOCHA/SERPER/PERPLEXITY），见 config_set_handlers.py:372-375,384-386 | — |
 | B5 | 设置 API 校验：未知引擎/字段返回 400 | 等价 | `package/plugins/research/extension.py:64` | 宿主配置面板校验未知键/值；插件不新增设置接口 | — |
 | C1 | JiuwenSwarm 后端隐藏宿主自带网页工具 | 不适用 | — | 插件运行在 WorkSwarm 宿主内，不剥离宿主工具；只通过 ALLOWED 控制科研模式放行范围 | — |
-| C2 | 提示词改用产品 web_search/web_fetch 并忽略宿主推荐 | 可直接补齐 | `package/plugins/research/prompt_sd.py:58` | 原版替换提示词为自家工具名；插件改为按宿主实际工具名（free_search/fetch_webpage/web_search/web_fetch）替换工作区网页提示 | — |
+| C2 | 提示词改用产品 web_search/web_fetch 并忽略宿主推荐 | 一致（原可直接补齐） | `package/plugins/research/prompt_sd.py:58` | 原版替换提示词为自家工具名；插件改为按宿主实际工具名（free_search/fetch_webpage/web_search/web_fetch）替换工作区网页提示 | — |
 | C3 | 联网权限关闭的会话不暴露搜索/抓取工具 | 不适用 | — | 搜索开关全关时宿主不暴露搜索工具；插件由提示词声明无可用联网工具时不得声称已检索/已读网页 | — |
-| C4 | 产品工具名与宿主工具名映射表 | 可直接补齐 | `package/plugins/research/extension.py:64` | 插件 ALLOWED 原缺少宿主实际工具名 free_search/mcp_free_search/mcp_fetch_webpage；已补齐并保持 paid_search 拒绝 | — |
-| D1 | 原版搜索引擎适配测试 | 可直接补齐 | `tests/test_web_search_host.py` | 新增插件测试覆盖 host 工具名放行、付费搜索拒绝、提示词按实际工具名替换与无工具声明 | — |
-| D2 | 原版供应商契约测试 | 可直接补齐 | `tests/test_web_search_host.py` | 同上，新增测试覆盖搜索/抓取工具组合与不可用分支 | — |
-| D3 | 原版设置 API 测试 | 可直接补齐 | `tests/test_web_search_host.py` | 新增测试覆盖 permitted 与提示词分支；宿主设置 API 真机证据单列 | — |
+| C4 | 产品工具名与宿主工具名映射表 | 一致（原可直接补齐） | `package/plugins/research/extension.py:64` | 插件 ALLOWED 原缺少宿主实际工具名 free_search/mcp_free_search/mcp_fetch_webpage；已补齐并保持 paid_search 拒绝 | — |
+| D1 | 原版搜索引擎适配测试 | 一致（原可直接补齐） | `tests/test_web_search_host.py` | 新增插件测试覆盖 host 工具名放行、付费搜索拒绝、提示词按实际工具名替换与无工具声明 | — |
+| D2 | 原版供应商契约测试 | 一致（原可直接补齐） | `tests/test_web_search_host.py` | 同上，新增测试覆盖搜索/抓取工具组合与不可用分支 | — |
+| D3 | 原版设置 API 测试 | 一致（原可直接补齐） | `tests/test_web_search_host.py` | 新增测试覆盖 permitted 与提示词分支；宿主设置 API 真机证据单列 | — |
