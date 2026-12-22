@@ -1,0 +1,19 @@
+pending task card buttons 1
+pending tabs [ '任务', 'Evolve' ]
+pending Evolve panel title count 2
+pending has checkpoint true true true
+errors1 []
+done task card buttons 1
+done tabs [ '任务', 'Evolve' ]
+done has result true true true
+errors2 []
+exit mode count 0
+after exit tabs [ '任务', 'Evolve' ]
+after exit card true true true
+errors3 []
+exit 1
+tabs []
+card remains true true
+errors []
+tabs [ '任务', 'Evolve' ]
+has card true
