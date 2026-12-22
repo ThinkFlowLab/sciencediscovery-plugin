@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from package.plugins.research import (
@@ -90,6 +91,99 @@ class AlgorithmRegistry(unittest.IsolatedAsyncioTestCase):
             algorithms.register(algorithms.Algorithm(
                 name="tmpalg", label="x", method="tmpalg", loader=lambda: FakeEngine,
                 aliases=("era",)))
+
+
+    # ---- c2: task selection and explicit rejection ----
+    async def test_registered_module_algorithm_is_selected_by_task(self):
+        algorithms.register(algorithms.Algorithm(
+            name="gridprobe", label="GridProbe", method="gridprobe",
+            loader=lambda: FakeEngine, quiet_tokens=8_000, extended_tokens=64_000,
+            description="test algorithm"))
+        self.assertIn("gridprobe", algorithms.names())
+        self.assertIs(engines.load("gridprobe"), FakeEngine)
+        state = dict(active=0, branches=[dict(name="Q", notes=[])])
+        d = experiment.create(state, "优化网格参数", {"algorithm": "gridprobe"})
+        self.assertEqual(d["algorithm"], "gridprobe")
+        self.assertEqual(experiment.algorithm(d), "GridProbe")
+        self.assertEqual(programs.budget(dict(kind="program", algorithm="gridprobe",
+                                              extended=True))["maxTokensPerCall"], 64_000)
+        self.assertEqual(programs.budget(dict(kind="program", algorithm="gridprobe"))["maxTokensPerCall"], 8_000)
+        self.assertEqual(experiment.program_options("用 GridProbe 跑 3 次，workers=1", {})["algorithm"], "gridprobe")
+        self.assertTrue(experiment.design_edit("改用 gridprobe", "program"))
+        call = NS(tool_name="create_evolve_run", arguments=json.dumps(
+            dict(algorithm="gridprobe", statement="x")))
+        self.assertEqual(agent_tools._event_arguments(call, "create_evolve_run")["algorithm"], "gridprobe")
+        fresh = dict(active=0, mode="evolve", page="evolve", branches=[dict(name="Q", notes=[])])
+        self.assertTrue(extension.update(fresh, "ed_algorithm", "gridprobe"))
+        self.assertEqual(fresh["algorithm"], "gridprobe")
+        status = await runtime_server.engine_status("gridprobe")
+        self.assertTrue(status["ready"])
+        self.assertEqual(status["algorithm"], "gridprobe")
+
+    async def test_command_and_tool_accept_registered_or_era_algorithm(self):
+        body, flags = experiment.command("/evolve-design --algorithm era 优化排序", [])
+        self.assertEqual(flags["algorithm"], "puct")
+        self.assertNotIn("algorithmError", flags)
+        self.assertEqual(body, "优化排序")
+        d = experiment.create(dict(active=0, branches=[dict(name="Q", notes=[])]),
+                              "优化排序", dict(algorithm="era"))
+        self.assertEqual(d["algorithm"], "puct")
+
+    async def test_unknown_algorithm_is_refused_everywhere_without_creating_run(self):
+        state = dict(active=0, branches=[dict(name="Q", notes=[])])
+        body, flags = experiment.command("/evolve-design --algorithm nope 优化排序", [])
+        self.assertIn("未知算法 nope", flags.get("algorithmError", ""))
+        self.assertIn("puct", flags["algorithmError"])
+        d = experiment.create(state, "优化排序", flags)
+        self.assertEqual(d["status"], "unsupported")
+        self.assertIn("未知算法 nope", d["error"])
+        self.assertFalse(d["auto"])
+        with self.assertRaises(algorithms.UnsupportedAlgorithm):
+            engines.load("nope")
+        args = dict(algorithm="nope", statement="优化排序")
+        host = extension.Research()
+        snap = NS(exists=False, version=0)
+        async def save(ref, value, expected_version):
+            snap.value = value; snap.exists = True; snap.version += 1
+        ops = NS(session_context=NS(session_id="test", metadata={}),
+                 state=NS(get=AsyncMock(return_value=snap), set=save),
+                 tool=NS(register=AsyncMock()))
+        host.inflight[host.sid(ops)] = dict(user_query="创建一个本地实验", request_id="req")
+        result = await agent_tools.invoke(host, ops, "create_evolve_run", args)
+        self.assertIn("未知算法 nope", result.get("error", ""))
+        self.assertEqual(state["design"]["status"], "unsupported")
+        self.assertNotIn("launch", state.get("design", {}))
+        status = await runtime_server.engine_status("nope")
+        self.assertFalse(status["ready"])
+        self.assertIn("未知算法 nope", status["error"])
+        self.assertIsNone(algorithms.canonical("nope"))
+
+    async def test_unknown_registered_algorithm_edit_keeps_existing_choice(self):
+        state = dict(active=0, mode="evolve", page="evolve", branches=[dict(name="Q", notes=[])])
+        design = experiment.create(state, "")
+        self.assertEqual(design["algorithm"], "puct")
+        self.assertFalse(extension.update(state, "ed_algorithm", "nope"))
+        self.assertEqual(state.get("algorithm"), None)
+        self.assertEqual(design["algorithm"], "puct")
+        self.assertTrue(extension.update(state, "ed_algorithm", "era"))
+        self.assertEqual(state["algorithm"], "puct")
+        self.assertEqual(design["algorithm"], "puct")
+        design.update(step=1, status="design", kind="program", objective="优化排序")
+        self.assertTrue(await experiment.message(state, "改用 nope", [], None))
+        self.assertIn("未知算法 nope", design["error"])
+        self.assertEqual(design["algorithm"], "puct")
+
+    def test_default_algorithms_keep_previous_behaviour(self):
+        state = dict(active=0, branches=[dict(name="Q", notes=[])])
+        d = experiment.create(state, "优化排序")
+        self.assertEqual(d["algorithm"], "puct")
+        self.assertEqual(experiment.algorithm(d), "PUCT")
+        self.assertEqual(experiment.preferred_algorithm(state), "puct")
+        d["algorithm"] = "openevolve"
+        self.assertEqual(experiment.algorithm(d), "OpenEvolve")
+        self.assertEqual(experiment.method_label("open"), "OpenEvolve")
+        self.assertEqual(experiment.method_label("puct"), "PUCT")
+
 
 
 if __name__ == "__main__":
