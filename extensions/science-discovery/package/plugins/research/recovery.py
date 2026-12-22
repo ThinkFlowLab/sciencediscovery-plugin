@@ -92,8 +92,10 @@ def clean(state):
     d = data.get("design")
     if d:
         d = data["design"] = dict(d, auto=False)
-        for key in ("launch", "request", "adjust", "new", "migrated", "pendingModel", "source_job", "fork_error"):
+        for key in ("launch", "adjust", "new", "migrated", "pendingModel", "source_job", "fork_error"):
             d.pop(key, None)
+        if d.get("status") != "design":
+            d.pop("request", None)
         if d.get("status") == "checking":
             d.pop("probeStage", None)
             d.update(status="design", error="上次验证已中断。请重新验证，搜索尚未启动。")

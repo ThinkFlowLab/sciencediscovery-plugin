@@ -132,18 +132,33 @@ class EvolvePanelLayout(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((target.slot_id, target.instance_key), (ui.ABOVE, "evolveTask"))
 
     def test_task_card_survives_exit_and_opens_evolve_panel(self):
+        self.design.update(status="running", step=4)
         self.state["mode"] = "off"
         above = ui.view(ui.ABOVE, self.state)
         self.assertTrue(validate_root(above).ok)
         text = str(above)
         self.assertIn("程序演进实验", text)
         self.assertIn("改写摘要并保持原意", text)
-        self.assertIn("等待确认", text)
+        self.assertIn("搜索中", text)
         self.assertIn("ed_board", text)
         board = buttons(above)["ed_board"]
         self.assertEqual(board.props.get("openPanel"), "evolve")
         self.assertNotIn("ed_yes_", text)
         self.assertNotIn("程序演进实验", str(ui.view(ui.BAR, self.state)))
+
+    def test_task_card_hidden_while_design_checkpoint_is_pending(self):
+        self.state["experiments"] = [
+            dict(id="old", objective="旧实验", method="puct", nodes=[], version=1)
+        ]
+        self.design.update(status="design", step=2)
+        above = str(ui.view(ui.ABOVE, self.state))
+        self.assertIn("检查点", above)
+        self.assertIn("ed_yes_", above)
+        self.assertNotIn("程序演进实验", above)
+        self.assertNotIn("ed_yes_", str(ui.view(ui.BAR, self.state)))
+        self.design.update(status="unsupported", step=2)
+        above = str(ui.view(ui.ABOVE, self.state))
+        self.assertNotIn("程序演进实验", above)
 
     def test_evolve_entry_actions_open_dedicated_panel(self):
         start = ui.notebook_start()

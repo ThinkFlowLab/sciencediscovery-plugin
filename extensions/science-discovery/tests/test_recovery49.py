@@ -150,18 +150,24 @@ class Cases(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((copy["calls"],copy["status"]),(7,"interrupted"))
         self.assertEqual((r["calls"],r["status"]),(4,"running"))
 
-    def test_composer_preserves_draft_controls_without_anchor(self):
+    def test_checkpoint_card_in_conversation_slot_with_or_without_anchor(self):
         s = research()
         d = experiment.create(s, "numeric")
         d.update(kind="program", status="design", draft={"contract":"function"},
                  metric="mae", direction="minimize", request="local")
-        self.assertNotIn("ed_yes_", str(ui.reply_main(s,"local")))
-        for key in ("local",None):
-            d["request"]=key
-            view = str(ui.composer_controls(s))
-            self.assertIn("核对基线和评估器", view)
-            self.assertIn("ed_yes_"+d["id"]+"_1",view)
-            self.assertIn("ed_stop_", view)
+        self.assertIn("ed_yes_", str(ui.reply_main(s, "local")))
+        self.assertIn("核对基线和评估器", str(ui.view(ui.ABOVE, s)))
+        self.assertIn("ed_yes_" + d["id"] + "_1", str(ui.view(ui.ABOVE, s)))
+        self.assertIn("ed_stop_", str(ui.view(ui.ABOVE, s)))
+        for key in ("local", None):
+            d["request"] = key
+            self.assertNotIn("ed_yes_", str(ui.reply_main(s, "other")))
+            self.assertNotIn("ed_yes_", str(ui.composer_controls(s)))
+            self.assertIn("ed_yes_" + d["id"] + "_1", str(ui.view(ui.ABOVE, s)))
+        data = recovery.clean(s)
+        self.assertEqual(data["design"]["request"], None)
+        s["design"]["request"] = "anchor"
+        self.assertEqual(recovery.clean(s)["design"]["request"], "anchor")
 
     def test_ui_and_agent_context_share_only_verified_local_checkpoint(self):
         ctx = NS(session_id="web_example", metadata={"user_id":""})

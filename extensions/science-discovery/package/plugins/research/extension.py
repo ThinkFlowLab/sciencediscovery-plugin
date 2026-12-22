@@ -317,6 +317,9 @@ DELIVERY_LABELS = {"budget_exhausted": "预算停止", "seed_won": "保留基线
 def evolve_task_card(state):
     """Keep an Evolve entry visible in the task composer after switching modes."""
     d = state.get("design")
+    if isinstance(d, dict) and not d.get("job") and d.get("status") in ("design", "unsupported"):
+        # A design is still a conversation checkpoint, not a search yet.
+        return None
     if not isinstance(d, dict):
         history = [
             x for x in (state.get("experiments") or [])
@@ -529,24 +532,6 @@ def _composer_controls(state):
             if d.get("fork_error"):
                 return column(line, muted(d["fork_error"]), gap="sm")
             return line
-        if not d.get("request") or d.get("migrated") or (d.get("draft") or (d.get("datasetSeed") or d.get("gateSeed"))) and d["status"] == "design":
-            if (d.get("draft") or (d.get("datasetSeed") or d.get("gateSeed"))) and d["status"] == "design":
-                token = checkpoint_token(d)
-                return column(
-                    line,
-                    row(muted(f"{d['step']}/4 · {experiment.TITLES[d['step']]}"),
-                        action("核对基线代码" if (d.get("datasetSeed") or d.get("gateSeed")) else "核对基线和评估器", "draft_" + d["id"], type="link",
-                               openPanel="reader", icon="file-text"),
-                        wrap=True, justify="between", gap="none"),
-                    muted(d.get("error") or experiment.describe(d)),
-                    row(confirm_experiment(d),
-                        *([action("标准预算" if d.get("extended") else "提高预算",
-                                  "ed_budget_" + token, type="text")] if d["step"] == 3 else []),
-                        action("取消", "ed_stop_" + token, type="text"),
-                        muted("本轮请求精简代码" if d.get("concise_retry") else "主对话可调整算法和扩展次数"), wrap=True),
-                    gap="sm",
-                )
-            return column(line, checkpoint(d), gap="sm")
         return line
     b = conversation.current(state)
     if mode == "tree":
@@ -1066,6 +1051,15 @@ def view(slot, state, image_url=None, files=None, preview=None, standalone=False
     branch = branches[ix]
     notes = branch["notes"]
     if slot == ABOVE:
+        d = state.get("design")
+        if (
+            isinstance(d, dict)
+            and state.get("mode") == "evolve"
+            and d.get("status") == "design"
+            and d.get("step")
+            and d.get("checkpointSurface", "above") == "above"
+        ):
+            return checkpoint(d)
         task = evolve_task_card(state)
         return task if task is not None else row()
     if slot == BAR:
@@ -3545,9 +3539,7 @@ def reply_main(state, request_id):
                 return muted(label)
             if d["status"] in ("failed", "cancelled"):
                 return muted("Evolve 执行失败" if d["status"] == "failed" else "Evolve 已取消")
-        if d["status"] in ("done", "failed", "cancelled") or (
-            (d.get("draft") or (d.get("datasetSeed") or d.get("gateSeed"))) and d["status"] == "design"
-        ):
+        if d["status"] in ("done", "failed", "cancelled"):
             return row()
         return checkpoint(d)
     # Keep plain chat untouched, and never attach one turn's actions to another.
@@ -6483,9 +6475,10 @@ class Research:
                 previous_request = d.get("request")
                 state.pop("checkpoints", None)
                 d.pop("migrated", None)
-                # Locally completed turns may have no native message anchor.
-                # Keep their controls in the composer across refresh and retry.
-                d["request"] = None if data.get("local_reply") else data["request_id"]
+                # Attach live checkpoints to the reply slot above the composer,
+                # including turns answered locally by the extension.
+                d["request"] = message_anchor(data) or data.get("request_id")
+                d["checkpointSurface"] = "above" if data.get("local_reply") else "flow"
                 d.pop("summary", None)
                 if (
                     d["kind"] == "text"
