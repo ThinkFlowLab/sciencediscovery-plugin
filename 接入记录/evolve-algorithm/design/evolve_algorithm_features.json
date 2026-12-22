@@ -1,0 +1,192 @@
+{
+  "upstream": {
+    "repo": "openJiuwen-ai/sciencediscovery",
+    "commit": "3847d728a"
+  },
+  "feature": "Evolve 算法插件（广实 #2566）",
+  "total": 26,
+  "items": [
+    {
+      "id": "A1",
+      "group": "A",
+      "description": "ENGINES 字典注册 puct、era、openevolve、stub 四个引擎",
+      "source": "services/evolve/src/sciencediscovery_evolve/server.py:ENGINES: dict[str, Engine]",
+      "upstream_test": ""
+    },
+    {
+      "id": "A2",
+      "group": "A",
+      "description": "_ALGORITHMS 白名单为 puct、era、openevolve",
+      "source": "services/evolve/src/sciencediscovery_evolve/server.py:_ALGORITHMS = ",
+      "upstream_test": ""
+    },
+    {
+      "id": "A3",
+      "group": "A",
+      "description": "保留 era 作为 PUCT 的历史别名，旧 run 仍可读取",
+      "source": "services/evolve/src/sciencediscovery_evolve/server.py:\"era\": PuctEngine()",
+      "upstream_test": ""
+    },
+    {
+      "id": "A4",
+      "group": "A",
+      "description": "RunRequest.algorithm 缺省为 puct",
+      "source": "services/evolve/src/sciencediscovery_evolve/server.py:algorithm: str = \"puct\"",
+      "upstream_test": ""
+    },
+    {
+      "id": "A5",
+      "group": "A",
+      "description": "start_run 拒绝白名单外算法：400 unknown_algorithm 且不启动 run",
+      "source": "services/evolve/src/sciencediscovery_evolve/server.py:if request.algorithm not in _ALGORITHMS:",
+      "upstream_test": "services/evolve/tests/test_server.py::test_an_unknown_algorithm_is_refused"
+    },
+    {
+      "id": "A6",
+      "group": "A",
+      "description": "start_run 拒绝未知 engine：400 unknown_engine",
+      "source": "services/evolve/src/sciencediscovery_evolve/server.py:engine = ENGINES.get(request.engine)",
+      "upstream_test": "services/evolve/tests/test_server.py::test_an_unknown_engine_is_refused"
+    },
+    {
+      "id": "A7",
+      "group": "A",
+      "description": "健康检查返回可用 engine 列表",
+      "source": "services/evolve/src/sciencediscovery_evolve/server.py:\"engine\": \",\".join(sorted(ENGINES))",
+      "upstream_test": ""
+    },
+    {
+      "id": "A8",
+      "group": "A",
+      "description": "启动 run 日志记录 engine 与 algorithm",
+      "source": "services/evolve/src/sciencediscovery_evolve/server.py:engine=%s algorithm=%s",
+      "upstream_test": ""
+    },
+    {
+      "id": "B1",
+      "group": "B",
+      "description": "EvolveAlgorithm 类型限定为 puct 或 openevolve",
+      "source": "packages/schema/src/evolution.ts:export type EvolveAlgorithm = \"puct\" | \"openevolve\"",
+      "upstream_test": ""
+    },
+    {
+      "id": "B2",
+      "group": "B",
+      "description": "读路径把未知或 era 归一化为 puct",
+      "source": "packages/schema/src/evolution.ts:export function evolveAlgorithm(raw: unknown): EvolveAlgorithm",
+      "upstream_test": ""
+    },
+    {
+      "id": "B3",
+      "group": "B",
+      "description": "按算法区分每次模型调用 token 上限（PUCT 96k，OpenEvolve 128k，关闭思考 16k）",
+      "source": "packages/schema/src/evolve-budget.ts:export function evolvePerCallCeiling",
+      "upstream_test": "packages/schema/src/evolve-budget.test.ts::evolvePerCallCeiling"
+    },
+    {
+      "id": "B4",
+      "group": "B",
+      "description": "EVOLVE_THINKING_CEILINGS 按算法列出思考开启上限",
+      "source": "packages/schema/src/evolve-budget.ts:export const EVOLVE_THINKING_CEILINGS",
+      "upstream_test": "packages/schema/src/evolve-budget.test.ts::EVOLVE_THINKING_CEILINGS"
+    },
+    {
+      "id": "C1",
+      "group": "C",
+      "description": "/evolve-design 命令解析 --algorithm puct|openevolve 标志",
+      "source": "packages/schema/src/evolve-direction.ts:const ALGORITHM_FLAG",
+      "upstream_test": "packages/schema/src/evolve-direction.test.ts::evolve command helpers"
+    },
+    {
+      "id": "C2",
+      "group": "C",
+      "description": "读取与改写命令中的算法标志且不吞掉任务文本",
+      "source": "packages/schema/src/evolve-direction.ts:export function withEvolveAlgorithm",
+      "upstream_test": "packages/schema/src/evolve-direction.test.ts::evolve command helpers"
+    },
+    {
+      "id": "C3",
+      "group": "C",
+      "description": "桌面端命令前导标志解析 --algorithm",
+      "source": "apps/desktop/src/evolve/command.ts:const LEADING_FLAGS",
+      "upstream_test": ""
+    },
+    {
+      "id": "C4",
+      "group": "C",
+      "description": "桌面端读取命令算法并生成 /evolve-design 命令",
+      "source": "apps/desktop/src/evolve/command.ts:export function evolveCommandAlgorithm",
+      "upstream_test": "apps/desktop/tests/evolve-model.test.ts::evolveCommandAlgorithm"
+    },
+    {
+      "id": "C5",
+      "group": "C",
+      "description": "evolve-design 技能要求先确认算法（PUCT 或 OpenEvolve）再设计",
+      "source": "skills/evolve-design/SKILL.md:**Algorithm first.**",
+      "upstream_test": ""
+    },
+    {
+      "id": "D1",
+      "group": "D",
+      "description": "创建对话框算法默认 PUCT",
+      "source": "apps/desktop/src/views/evolve/EvolveCreateDialog.tsx:useState<EvolveAlgorithm>(initialAlgorithm",
+      "upstream_test": ""
+    },
+    {
+      "id": "D2",
+      "group": "D",
+      "description": "创建对话框提供算法选择芯片及说明卡片（label/tags/bullets）",
+      "source": "apps/desktop/src/views/evolve/EvolveCreateDialog.tsx:evolve-create-algorithms",
+      "upstream_test": ""
+    },
+    {
+      "id": "D3",
+      "group": "D",
+      "description": "设计对话提示每次调用上限随算法与思考设置变化并写出数值",
+      "source": "apps/desktop/src/views/evolve/DirectionInput.tsx:maxTokensPerCall: not settable",
+      "upstream_test": ""
+    },
+    {
+      "id": "D4",
+      "group": "D",
+      "description": "运行详情显示所选算法",
+      "source": "apps/desktop/src/views/evolve/EvolveDetail.tsx:view.algorithm ?? run.algorithm",
+      "upstream_test": ""
+    },
+    {
+      "id": "E1",
+      "group": "E",
+      "description": "原版服务端未知算法拒绝用例",
+      "source": "services/evolve/tests/test_server.py:def test_an_unknown_algorithm_is_refused",
+      "upstream_test": "services/evolve/tests/test_server.py::test_an_unknown_algorithm_is_refused"
+    },
+    {
+      "id": "E2",
+      "group": "E",
+      "description": "原版服务端未知 engine 拒绝用例",
+      "source": "services/evolve/tests/test_server.py:def test_an_unknown_engine_is_refused",
+      "upstream_test": "services/evolve/tests/test_server.py::test_an_unknown_engine_is_refused"
+    },
+    {
+      "id": "E3",
+      "group": "E",
+      "description": "原版 schema 命令标志读写用例",
+      "source": "packages/schema/src/evolve-direction.test.ts:readEvolveAlgorithm",
+      "upstream_test": "packages/schema/src/evolve-direction.test.ts::evolve command helpers"
+    },
+    {
+      "id": "E4",
+      "group": "E",
+      "description": "原版 schema 预算上限用例",
+      "source": "packages/schema/src/evolve-budget.test.ts:evolvePerCallCeiling",
+      "upstream_test": "packages/schema/src/evolve-budget.test.ts::evolvePerCallCeiling"
+    },
+    {
+      "id": "E5",
+      "group": "E",
+      "description": "原版桌面命令算法解析用例",
+      "source": "apps/desktop/tests/evolve-model.test.ts:evolveCommandAlgorithm",
+      "upstream_test": "apps/desktop/tests/evolve-model.test.ts::evolveCommandAlgorithm"
+    }
+  ]
+}
