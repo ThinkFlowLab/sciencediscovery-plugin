@@ -44,6 +44,16 @@
       },
       {
         "type": "web.slot.contribution",
+        "id": "evolve",
+        "slot": "conversation.panel.right",
+        "instanceKey": "evolve",
+        "order": 15,
+        "renderer": {
+          "kind": "webui-tree"
+        }
+      },
+      {
+        "type": "web.slot.contribution",
         "id": "reader",
         "slot": "conversation.panel.right",
         "instanceKey": "reader",

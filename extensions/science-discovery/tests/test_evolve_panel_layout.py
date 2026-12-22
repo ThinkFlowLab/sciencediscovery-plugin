@@ -1,0 +1,155 @@
+"""Evolve is a first-level right-panel tab with a persistent task entry."""
+import json
+import sys
+import unittest
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from package.plugins.research import experiment, extension as ui
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = json.loads(
+    (ROOT / "package/plugins/research/manifest.json").read_text(encoding="utf-8")
+)
+
+
+def walk(node):
+    yield node
+    for child in getattr(node, "children", ()) or ():
+        yield from walk(child)
+
+
+def buttons(root):
+    return {
+        node.events["ui.click"]["id"]: node
+        for node in walk(root)
+        if getattr(node, "component", "") == "Button"
+        and isinstance(getattr(node, "events", None), dict)
+        and "ui.click" in node.events
+    }
+
+
+@dataclass
+class Input:
+    target: object
+    root: object = None
+
+
+class EvolvePanelLayout(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.state = ui.unpack(NS(exists=False))
+        self.state.update(mode="evolve", page="evolve", active=0)
+        self.design = experiment.create(self.state, "改写摘要并保持原意")
+        self.design.update(step=2, status="design", auto=False)
+
+    def test_manifest_declares_first_level_evolve_panel(self):
+        item = next(
+            i for i in MANIFEST["ui"]["items"] if i["id"] == "evolve"
+        )
+        self.assertEqual(item["slot"], ui.PANEL)
+        self.assertEqual(item["instanceKey"], "evolve")
+        self.assertEqual(item["renderer"], {"kind": "webui-tree"})
+
+    def test_standalone_panel_has_own_title_and_no_notebook_navigation(self):
+        root = ui.view(ui.PANEL, self.state, standalone=True)
+        self.assertEqual(root.component, "Panel")
+        self.assertEqual(root.props["title"], "Evolve")
+        text = str(root)
+        self.assertIn("实验进展", text)
+        self.assertNotIn("科研笔记", text)
+        self.assertNotIn("page_tree", text)
+        self.assertNotIn("page_evolve", text)
+
+    def test_notebook_navigation_no_longer_nests_evolve(self):
+        for page in ("tree", "evolve"):
+            with self.subTest(page=page):
+                root = ui.view(ui.PANEL, dict(self.state, page=page))
+                self.assertEqual(root.props["title"], "科研笔记")
+                self.assertNotIn("page_evolve", str(root))
+                self.assertNotIn("Evolve", [n.props.get("value") for n in walk(root) if n.component == "Button"])
+                self.assertIn("page_tree", str(root))
+
+    async def test_render_evolve_instance_uses_dedicated_panel(self):
+        snapshot = NS(exists=True, version=1, value=self.state)
+        ops = NS(session_context=NS(session_id="layout", metadata={}))
+        plugin = ui.Research()
+        request = Input(ui.RenderTarget("layout", ui.PANEL, ui.PKG, "evolve"))
+        event = NS(event_input=request, event_type="ui.render")
+        capture = AsyncMock(return_value=NS(status="delivered"))
+        with patch.object(ui.recovery, "get", AsyncMock(return_value=snapshot)):
+            await plugin.render(event, ops, capture)
+        root = capture.await_args.args[0].event_input.root
+        self.assertEqual(root.component, "Panel")
+        self.assertEqual(root.props["title"], "Evolve")
+        self.assertIn("实验进展", str(root))
+        self.assertNotIn("科研笔记", str(root))
+
+    async def test_ready_renders_all_evolve_panel_instances(self):
+        plugin = ui.Research()
+        plugin.open_reader = AsyncMock()
+
+        async def ready(instance):
+            ops = NS(ui=NS(render=AsyncMock()))
+            event = NS(event_input=NS(
+                target=NS(
+                    session_id="layout",
+                    slot_id=ui.PANEL,
+                    package_id=ui.PKG,
+                    instance_key=instance,
+                )
+            ))
+            await plugin.ready(event, ops, AsyncMock(return_value=NS(status="ok")))
+            return [c.args[0].target.instance_key for c in ops.ui.render.await_args_list]
+
+        self.assertEqual(await ready("evolve"), ["evolve"])
+        self.assertEqual(await ready("notebook"), ["notebook"])
+        self.assertEqual(await ready(""), ["notebook", "evolve"])
+        plugin.open_reader.assert_awaited_once()
+
+    def test_task_card_survives_exit_and_opens_evolve_panel(self):
+        self.state["mode"] = "off"
+        bar = ui.view(ui.BAR, self.state)
+        text = str(bar)
+        self.assertIn("程序演进实验", text)
+        self.assertIn("改写摘要并保持原意", text)
+        self.assertIn("等待确认", text)
+        self.assertIn("ed_board", text)
+        board = buttons(bar)["ed_board"]
+        self.assertEqual(board.props.get("openPanel"), "evolve")
+        self.assertNotIn("ed_yes_", text)
+
+    def test_evolve_entry_actions_open_dedicated_panel(self):
+        start = ui.notebook_start()
+        self.assertEqual(buttons(start)["pick_evolve"].props.get("openPanel"), "evolve")
+        self.state["design"]["status"] = "running"
+        bar = ui.composer_controls(self.state)
+        self.assertEqual(buttons(bar)["ed_board"].props.get("openPanel"), "evolve")
+        self.state["design"]["status"] = "design"
+        self.assertEqual(
+            ui.confirm_experiment(self.state["design"]).props.get("openPanel"),
+            "evolve",
+        )
+        self.state["mode"] = "tree"
+        self.state["versions"] = [dict(id=1, stage="evolve")]
+        self.state.update(last_reply="reply", reply_version=1)
+        reply = ui.reply_main(self.state, "reply")
+        self.assertEqual(buttons(reply)["go_evolve"].props.get("openPanel"), "evolve")
+
+    def test_task_card_shows_history_without_active_design(self):
+        self.state.pop("design")
+        self.state["experiments"] = [
+            dict(id="job", objective="历史压缩实验", method="puct", nodes=[], version=2)
+        ]
+        state = dict(self.state, mode="off")
+        bar = ui.composer_controls(state)
+        text = str(bar)
+        self.assertIn("历史实验", text)
+        self.assertIn("历史压缩实验", text)
+        self.assertEqual(buttons(bar)["ed_board"].props.get("openPanel"), "evolve")
+
+
+if __name__ == "__main__":
+    unittest.main()

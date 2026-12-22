@@ -238,7 +238,7 @@ def notebook_start():
                           color="blue", variant="filled"),
                    muted("拆解问题，比较假设"), gap="sm"),
             column(action("程序演进实验", "pick_evolve", icon="chart-column", shape="round",
-                          color="purple", variant="filled"),
+                          color="purple", variant="filled", openPanel="evolve"),
                    muted("迭代优化，验证效果"), gap="sm"),
             wrap=True, gap="lg",
         ),
@@ -313,7 +313,100 @@ def saved_studies(state):
 DELIVERY_LABELS = {"budget_exhausted": "预算停止", "seed_won": "保留基线"}
 
 
+def evolve_task_card(state):
+    """Keep an Evolve entry visible in the task composer after switching modes."""
+    d = state.get("design")
+    if not isinstance(d, dict):
+        history = [
+            x for x in (state.get("experiments") or [])
+            if isinstance(x, dict)
+        ]
+        if not history:
+            return None
+        latest = history[-1]
+        goal = str(
+            latest.get("objective")
+            or ((latest.get("link") or {}).get("hypothesis") if isinstance(latest.get("link"), dict) else "")
+            or "历史实验"
+        ).strip().replace("\n", " ")
+        if len(goal) > 72:
+            goal = goal[:72].rstrip() + "…"
+        return card(column(
+            row(icon("chart-column"), text("程序演进实验", strong=True),
+                tag("历史实验", "default"), wrap=True),
+            text(goal, size="small"),
+            row(muted(f"{len(history)} 次历史实验"),
+                action("打开 Evolve 面板", "ed_board", type="link", openPanel="evolve"),
+                justify="between", wrap=True, gap="sm"),
+            gap="sm",
+        ))
+    status = d.get("status") or "design"
+    job = d.get("job") if isinstance(d.get("job"), dict) else {}
+    skipped = job.get("deliverySkipped")
+    label = DELIVERY_LABELS.get(skipped) or experiment.STATUS.get(status, str(status))
+    color = {
+        "done": "default" if skipped == "seed_won" else "success",
+        "failed": "error",
+        "cancelled": "default",
+        "unsupported": "warning",
+    }.get(status, "processing")
+    if skipped == "budget_exhausted":
+        color = "warning"
+    try:
+        algorithm = experiment.algorithm(d)
+    except Exception:
+        algorithm = str(d.get("algorithm") or "")
+    if status == "checking":
+        detail = "正在验证基线" if d.get("probeStage") == "baseline" else "正在准备计算环境"
+    elif status == "running":
+        nodes = d.get("progress") or job.get("nodes") or []
+        evaluated = sum(
+            1 for x in nodes
+            if isinstance(x, dict) and x.get("index") != 0
+        )
+        total = d.get("rounds")
+        detail = f"{algorithm} · 已评估 {evaluated}" + (f" / {total}" if total else "")
+    elif status == "design":
+        step = d.get("step")
+        detail = f"{algorithm} · 等待确认" + (
+            f" · 第 {step} 步" if isinstance(step, int) and step else ""
+        )
+    elif status == "done":
+        version = d.get("version") or job.get("version")
+        detail = f"{algorithm} · 已完成" + (f" · 成果 v{version}" if version else "")
+    elif status == "failed":
+        detail = f"{algorithm} · 未完成 · 可在面板查看原因"
+    elif status == "cancelled":
+        detail = f"{algorithm} · 已取消"
+    elif status == "unsupported":
+        detail = f"{algorithm} · 需要补充条件"
+    else:
+        detail = algorithm
+    goal = str(d.get("objective") or "未命名任务").strip().replace("\n", " ")
+    if len(goal) > 72:
+        goal = goal[:72].rstrip() + "…"
+    return card(column(
+        row(icon("chart-column"), text("程序演进实验", strong=True),
+            tag(label, color), wrap=True),
+        text(goal, size="small"),
+        row(muted(detail),
+            action("打开 Evolve 面板", "ed_board", type="link", openPanel="evolve"),
+            justify="between", wrap=True, gap="sm"),
+        gap="sm",
+    ))
+
+
 def composer_controls(state):
+    controls = _composer_controls(state)
+    task = evolve_task_card(state)
+    if task is None:
+        return controls
+    if not getattr(controls, "children", None):
+        return column(task, gap="sm")
+    return column(task, controls, gap="sm")
+
+
+def _composer_controls(state):
     mode = state["mode"]
 
     def simple(label, key, **props):
@@ -413,7 +506,7 @@ def composer_controls(state):
             "checking": "验证中 · 看板",
             "running": "运行中 · 查看进展",
         }.get((d or {}).get("status"), "看板")
-        picks.append(simple(board_label, "ed_board", openPanel="notebook",
+        picks.append(simple(board_label, "ed_board", openPanel="evolve",
                             **({} if design.reusable(state) else {"icon": "chart-column"})))
         memory_on = bool((d.get("memory") or {}).get("enabled")) if d else bool(state.get("next_memory"))
         picks.append(simple("任务记忆：开" if memory_on else "任务记忆：关", "ed_memory"))
@@ -871,7 +964,7 @@ def version_changes(state, base, selected):
     return result
 
 
-def view(slot, state, image_url=None, files=None, preview=None):
+def view(slot, state, image_url=None, files=None, preview=None, standalone=False):
     mode = state["mode"]
     active = mode != "off"
     branches = state["branches"]
@@ -899,6 +992,11 @@ def view(slot, state, image_url=None, files=None, preview=None):
         )
     page = state.get("page", "tree")
     versions = state.get("versions", [])
+    nav_pages = [
+        ("tree", "研究树"),
+        ("versions", "成果"),
+        ("preview", "预览"),
+    ]
     nav = row(
         *(
             action(
@@ -917,12 +1015,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     else {"type": "text"}
                 ),
             )
-            for k, title in (
-                ("tree", "研究树"),
-                ("evolve", "Evolve"),
-                ("versions", "成果"),
-                ("preview", "预览"),
-            )
+            for k, title in nav_pages
         ),
         action("文献", "page_papers", type="link" if page == "papers" else "text"),
         action("图谱", "memory", icon="layout-grid", openPanel="reader", type="text"),
@@ -939,6 +1032,12 @@ def view(slot, state, image_url=None, files=None, preview=None):
     )
 
     def panel(*items):
+        if standalone:
+            return Node(
+                "Panel",
+                {"title": "Evolve", "icon": "chart-column"},
+                (column(*items, padding="md", gap="md"),),
+            )
         if state.get("picker") == "carry":
             items = (saved_studies(state),)
         elif not active and page in ("tree", "evolve"):
@@ -2719,7 +2818,7 @@ def confirm_experiment(d):
     return action(
         checkpoint_label(d), "ed_yes_" + checkpoint_token(d),
         color="blue", variant="solid",
-        **({"openPanel": "notebook"} if d["step"] == 2 else {}),
+        **({"openPanel": "evolve"} if d["step"] == 2 else {}),
     )
 
 
@@ -3125,7 +3224,7 @@ def checkpoint(d):
     if step == 2 and d["status"] == "design":
         blocks.append(muted("回复「确认」或点击「核对预算」查看费用上限。此步不会启动搜索。"))
     else:
-        actions.append(action("进展看板", "ed_board", type="link", openPanel="notebook"))
+        actions.append(action("进展看板", "ed_board", type="link", openPanel="evolve"))
     blocks.append(row(*actions, wrap=True, gap="sm"))
     return Node("Card", {"size": "small"}, (column(*blocks, gap="sm"),))
 
@@ -3339,7 +3438,7 @@ def reply_main(state, request_id):
                 "go_evolve",
                 type="link",
                 icon="chart-column",
-                openPanel="notebook",
+                openPanel="evolve",
             )
         )
     parts.append(
@@ -3975,10 +4074,21 @@ class Research:
         if (
             req.package_id in ("", PKG)
             and req.slot_id == PANEL
-            and req.instance_key in ("", "reader")
             and req.session_id
         ):
-            await self.open_reader(ops, RenderTarget(req.session_id, PANEL, PKG, "reader"))
+            if req.instance_key in ("", "notebook"):
+                await ops.ui.render(
+                    UiRenderInput(RenderTarget(req.session_id, PANEL, PKG, "notebook"))
+                )
+            if req.instance_key in ("", "evolve"):
+                await ops.ui.render(
+                    UiRenderInput(RenderTarget(req.session_id, PANEL, PKG, "evolve"))
+                )
+            if req.instance_key in ("", "reader"):
+                await self.open_reader(
+                    ops, RenderTarget(req.session_id, PANEL, PKG, "reader")
+                )
+            return await next_handler(event)
         if (
             req.package_id in ("", PKG)
             and req.instance_key in ("", SLOTS[req.slot_id])
@@ -4090,8 +4200,11 @@ class Research:
                 controls = composer_controls(dict(mode="tree", idea_live=dict(token=token)))
                 return await next_handler(Event(event.event_type, replace(req, root=controls)))
         state = unpack(await recovery.get(ops, STATE))
-        if (req.target.slot_id == PANEL and req.target.instance_key != "reader"
-                and state.get("picker") == "carry"):
+        notebook_panel = (
+            req.target.slot_id == PANEL
+            and req.target.instance_key not in ("reader", "evolve")
+        )
+        if notebook_panel and state.get("picker") == "carry":
             msg = await continuity.perform(ops, state, "list")
             if not state.get("carry_note") or not state.get("shelf"):
                 state["carry_note"] = msg
@@ -4107,8 +4220,7 @@ class Research:
                     replace(req, root=reply_view(state, req.target.instance_key, entries, audits)),
                 )
             )
-        if (req.target.slot_id == PANEL and req.target.instance_key != "reader"
-                and state.get("page") == "tools"):
+        if notebook_panel and state.get("page") == "tools":
             from . import memory
             pref = await recovery.get(ops, graph_setting(ops))
             state["_graph_off"] = pref.exists and pref.value.get("disabled")
@@ -4117,6 +4229,7 @@ class Research:
                     check[1] == lab.digest(json.dumps(memory.snapshot(state), sort_keys=True))):
                 state["_graph_result"] = check[2]
         url = files = preview = fresh = None
+        evolve_panel = False
         if req.target.instance_key == "reader":
             key = (ops.session_context.metadata.get("user_id", ""), req.target.key)
             old = self.drawings.get(key)
@@ -4310,7 +4423,8 @@ class Research:
         else:
             body = None
         if req.target.slot_id == PANEL and body is None:
-            page = state.get("page", "tree")
+            evolve_panel = req.target.instance_key == "evolve"
+            page = "evolve" if evolve_panel else state.get("page", "tree")
             if page == "tools" and state.get("picker") != "carry":
                 state = dict(state, _expert_status=await setup_sd.current_experts())
             if page == "preview":
@@ -4346,8 +4460,18 @@ class Research:
                             "SD tree rendering unavailable"
                         )
         try:
+            shown = dict(state, page="evolve") if evolve_panel else state
             req = replace(
-                req, root=body or view(req.target.slot_id, state, url, files, preview)
+                req,
+                root=body
+                or view(
+                    req.target.slot_id,
+                    shown,
+                    url,
+                    files,
+                    preview,
+                    standalone=evolve_panel,
+                ),
             )
             result = await next_handler(Event(event.event_type, req))
             if fresh and result.status == "delivered":
@@ -4361,7 +4485,7 @@ class Research:
                 await ops.ui.release_resources(fresh)
 
     async def repaint(self, ops, d):
-        targets = [(BAR, "mode"), (PANEL, "notebook")]
+        targets = [(BAR, "mode"), (PANEL, "notebook"), (PANEL, "evolve")]
         if d.get("request"):
             targets.append((AFTER, d["request"]))
         await self.render_targets(ops, targets)
