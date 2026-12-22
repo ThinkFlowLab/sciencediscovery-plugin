@@ -377,6 +377,17 @@ def installed_entry(name, script):
     return STATE_DIR / "stdio-v1" / key / (name + ".py")
 
 
+def owned_entry(data, root, name):
+    """Recognise an entry written by an earlier SD release (not a foreign file)."""
+    prefix = f"PACKAGE_ROOT = {str(root)!r}\nSERVICE = {name!r}\n".encode()
+    if not data.startswith(prefix):
+        return False
+    body = data[len(prefix):]
+    return (b'"""Stable WorkSwarm stdio endpoint.' in body[:200]
+            and b"ENTRIES = {" in body[:1000]
+            and b"def target(root, service, marker):" in body)
+
+
 def bind_entry(name, script, entry, provision):
     if entry == script:
         return
@@ -396,7 +407,8 @@ def bind_entry(name, script, entry, provision):
     with runtime_env.install_lock(STATE_DIR):
         entry.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         if entry.exists() and entry.read_bytes() != source:
-            raise CheckFailed("固定入口与插件不匹配，已保留原文件。")
+            if not owned_entry(entry.read_bytes(), root, name):
+                raise CheckFailed("固定入口与插件不匹配，已保留原文件。")
         if marker.exists():
             old = marker.read_text(encoding="utf-8")
             if old == payload and entry.is_file():
@@ -406,7 +418,7 @@ def bind_entry(name, script, entry, provision):
                     or int(parts[0].split(".")[-1]) > int(version.split(".")[-1])):
                 raise CheckFailed("已保留正在使用的科研服务版本。")
         for dest, content in ((entry, source), (marker, payload.encode())):
-            if dest == entry and dest.exists():
+            if dest.is_file() and dest.read_bytes() == content:
                 continue
             tmp = dest.with_suffix("." + uuid.uuid4().hex)
             try:

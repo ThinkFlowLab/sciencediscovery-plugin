@@ -59,6 +59,15 @@ class Entry(unittest.TestCase):
         self.assertRaises(sd.CheckFailed,self.release,174)
         self.assertEqual(entry.read_text(),"local")
 
+    def test_previous_release_entry_is_replaced_on_upgrade(self):
+        entry = self.release(173)
+        previous = entry.read_bytes() + b"\n# previous release\n"
+        entry.write_bytes(previous)
+        new = self.release(174)
+        self.assertEqual(new, entry)
+        self.assertNotEqual(entry.read_bytes(), previous)
+        self.assertTrue(entry.read_bytes().endswith(self.source))
+
 
 class Routing(unittest.IsolatedAsyncioTestCase):
     async def test_existing_job_stays_with_its_worker(self):
