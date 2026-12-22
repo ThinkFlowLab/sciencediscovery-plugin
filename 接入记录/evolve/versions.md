@@ -17,6 +17,7 @@
 | c5 | `bbac60a` | I6 / E2E-EVOLVE-02 | 丢失扩展 `droppedExpansions/droppedReasons` 透出到 job/summary/面板 | `git revert bbac60a` |
 | c6 | `85baaf8` | 前端入口对齐（插件侧） | 独立 Evolve 右侧面板与持久任务卡、入口 openPanel 指向 evolve、科研笔记移除 Evolve 二级导航；新增 UI 布局测试 8 项 | `git revert 85baaf8` |
 | c7 | `628fdae` | 前端布局对齐（插件侧） | 任务卡移至 `conversation.input.above`；右侧 Evolve 面板增加 SD 风格概览/曲线/搜索树/预算，新增 SVG 图表与树生成及资源缓存 | `git revert 628fdae` |
+| c8 | `f527f75` | 检查点入对话流与任务卡显示规则 | 设计/检查点阶段隐藏任务卡；检查点在输入框上方对话区渲染；保留 design.request 锚点；移除 composer 重复检查点；新增/更新测试 | `git revert f527f75` |
 | docs | 本提交 | 过程文档 | 阶段 1–7 设计/验收/报告文档（`接入记录/evolve/`） | `git revert <docs commit>` |
 
 ## 构建产物（阶段 7 本地）
@@ -26,6 +27,7 @@
 - 大小：3,112,520 字节
 - 真机验收最终构建：`ScienceDiscovery-0.9.245.zip`，SHA-256 `b5fe1747e03eab39f3f1f575091e60e3d9f1a3bc2de455551718d0ebebd8548a`，大小 3,113,650 字节（第一次界面调整重建）
 - 第二次界面调整最终构建：`ScienceDiscovery-0.9.245.zip`，SHA-256 `e21368069d4ae3aa79f5cfec5a7b23c4d0fc81f33d8332347d67f042cb14316e`，大小 3,117,649 字节
+- 检查点入流/任务卡规则调整最终构建：`ScienceDiscovery-0.9.245.zip`，SHA-256 `5dd752d3437da5faa16c587c2210d631622f6e7a3cf8c9f91d593ddee0c9d59c`，大小 3,117,434 字节
 - 注意：该 ZIP 被 `.gitignore` 忽略，不入库；真机安装以构建日志与 SHA 为准。
 
 ## 文档版本记录
