@@ -418,6 +418,24 @@ def failed_job(v, level, message, model_name=""):
     }
 
 
+def cancelled_result(job, message):
+    now = time.time()
+    return {
+        "id": job["id"],
+        "versionId": job["versionId"],
+        "sha": job["sha"],
+        "level": job["level"],
+        "status": "cancelled",
+        "model": job.get("model"),
+        "startedAt": job.get("startedAt", now),
+        "finishedAt": now,
+        "elapsed": round(max(0, now - job.get("startedAt", now)), 3),
+        "formatChecks": job.get("formatChecks"),
+        "error": message,
+        "notChecked": ["外部事实核验", "数值复算", "未提供证据之外的资料"],
+    }
+
+
 def failed_result(job, message):
     now = time.time()
     return {
@@ -482,7 +500,39 @@ async def run_model(state, v, level, model_name, job=None):
     }
 
 
-def current(v, live=False):
+def _artifact_key(v):
+    root = v.get("artifact_root")
+    if type(root) is int:
+        return ("root", root)
+    receipt = ""
+    try:
+        receipt = lab.receipt_title(v) or ""
+    except Exception:
+        receipt = ""
+    judgment = v.get("judgment")
+    return (
+        "artifact", v.get("branch"), v.get("stage"), v.get("file"),
+        judgment.get("scorecard") if isinstance(judgment, dict) else None,
+        receipt,
+    )
+
+
+def stale_since(state, v):
+    """Return the newer version id of the same logical artifact, if any."""
+    if not isinstance(state, dict) or type(v.get("id")) is not int:
+        return None
+    key = _artifact_key(v)
+    newer = [
+        item for item in state.get("versions", [])
+        if (isinstance(item, dict) and type(item.get("id")) is int
+            and item["id"] > v["id"] and _artifact_key(item) == key)
+    ]
+    if not newer:
+        return None
+    return max(newer, key=lambda item: item["id"])["id"]
+
+
+def current(v, live=False, state=None):
     result = v.get("reviewer")
     if not isinstance(result, dict):
         return None
@@ -491,6 +541,11 @@ def current(v, live=False):
             or not isinstance(v.get("text"), str)
             or lab.digest(v["text"]) != v.get("sha")):
         return {**result, "status": "stale"}
+    if live and result.get("status") == "running":
+        return result
+    newer = stale_since(state, v) if state is not None else None
+    if newer is not None:
+        return {**result, "status": "stale", "staleSinceVersionId": newer}
     if result.get("status") == "running" and not live:
         return {**result, "status": "interrupted"}
     return result

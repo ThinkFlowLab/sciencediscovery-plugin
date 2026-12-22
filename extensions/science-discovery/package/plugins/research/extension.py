@@ -3124,6 +3124,8 @@ def _reviewer_status(result):
         return tag("失败", "error")
     if status == "interrupted":
         return tag("已中断", "warning")
+    if status == "cancelled":
+        return tag("已停止", "warning")
     if status == "stale":
         return tag("已过期", "warning")
     return tag("未审查", "default")
@@ -3146,6 +3148,8 @@ def _reviewer_body(result, compact=False):
         return [muted("本次审查失败：" + str(result.get("error") or "请稍后重试。"))]
     if status == "interrupted":
         return [muted("上次审查已中断，可重新运行。")]
+    if status == "cancelled":
+        return [muted(str(result.get("error") or "本次审查已由用户停止。"))]
     if status == "stale":
         return [muted("版本内容已变化，该结果已过期，不再适用。")]
     items = []
@@ -3198,7 +3202,7 @@ def _reviewer_actions(v, result):
     if reviewer.validate(v):
         return []
     done = isinstance(result, dict) and result.get("status") in (
-        "completed", "failed", "interrupted"
+        "completed", "failed", "interrupted", "cancelled"
     )
     prefix = "重新" if done else ""
     return [
@@ -3210,7 +3214,7 @@ def _reviewer_actions(v, result):
 
 
 def reviewer_section(state, v):
-    result = reviewer.current(v, live=_reviewer_live(state, v.get("reviewer")))
+    result = reviewer.current(v, live=_reviewer_live(state, v.get("reviewer")), state=state)
     items = [section("Reviewer 模型复核", _reviewer_status(result))]
     validation = reviewer.validate(v)
     if validation:
@@ -3227,11 +3231,13 @@ def reviewer_section(state, v):
         actions = _reviewer_actions(v, result)
         if actions:
             items.append(row(*actions, wrap=True, gap="sm"))
+    if live and isinstance(result, dict) and result.get("id"):
+        items.append(row(action("停止审查", "reviewer_stop_" + str(result["id"]), type="text")))
     return card(column(*items, gap="sm"))
 
 
 def reviewer_reply_card(state, v):
-    result = reviewer.current(v, live=_reviewer_live(state, v.get("reviewer")))
+    result = reviewer.current(v, live=_reviewer_live(state, v.get("reviewer")), state=state)
     heads = [tag("Reviewer"), _reviewer_status(result)]
     if isinstance(result, dict) and result.get("status") == "completed":
         heads.append(muted(f"{_reviewer_level(result)} · {result.get('model') or '会话模型'}"))
@@ -3240,6 +3246,9 @@ def reviewer_reply_card(state, v):
     live = isinstance(result, dict) and result.get("status") == "running"
     if live:
         items.append(muted("正在审查…"))
+        if isinstance(result, dict) and result.get("id"):
+            items.append(row(action("停止审查", "reviewer_stop_" + str(result["id"]),
+                                    type="text")))
     else:
         actions = _reviewer_actions(v, result)
         if result and result.get("status") == "completed":
@@ -4002,6 +4011,7 @@ class Research:
         self.study_graphs = {}
         self.reviewer_jobs = {}
         self.reviewer_busy = set()
+        self.reviewer_stops = {}
 
     def register(self, registrar):
         for slot in SLOTS:
@@ -4525,21 +4535,43 @@ class Research:
                 job_id = None
                 return False
             await self.render_targets(ops, targets)
+            stop = asyncio.Event()
+            self.reviewer_stops[job_id] = stop
+            model_task = asyncio.create_task(
+                reviewer.run_model(fresh, current, level, model_name, job)
+            )
+            stop_task = asyncio.create_task(stop.wait())
             try:
-                result = await reviewer.run_model(
-                    fresh, current, level, model_name, job
+                await asyncio.wait(
+                    {model_task, stop_task}, return_when=asyncio.FIRST_COMPLETED
                 )
-            except Exception as exc:
-                logging.getLogger(__name__).info(
-                    "Reviewer failed (%s)", type(exc).__name__
-                )
-                result = reviewer.failed_result(job, reviewer.error_text(exc))
+                if stop.is_set():
+                    model_task.cancel()
+                    await asyncio.gather(model_task, return_exceptions=True)
+                    result = reviewer.cancelled_result(job, "用户已停止审查。")
+                else:
+                    stop_task.cancel()
+                    await asyncio.gather(stop_task, return_exceptions=True)
+                    try:
+                        result = model_task.result()
+                    except Exception as exc:
+                        logging.getLogger(__name__).info(
+                            "Reviewer failed (%s)", type(exc).__name__
+                        )
+                        result = reviewer.failed_result(
+                            job, reviewer.error_text(exc))
+            finally:
+                for pending in (model_task, stop_task):
+                    if not pending.done():
+                        pending.cancel()
+                await asyncio.gather(model_task, stop_task, return_exceptions=True)
             await self.commit_reviewer(ops, job_id, result)
             await self.render_targets(ops, targets)
             return True
         finally:
             if job_id:
                 self.reviewer_jobs.pop(job_id, None)
+                self.reviewer_stops.pop(job_id, None)
             self.reviewer_busy.discard(busy_key)
 
     async def validate_dataset(self, ops, state, snapshot):
@@ -5021,6 +5053,32 @@ class Research:
                         and any(key == "audit_" + str(v["id"]) and v.get("quick_task")
                                 for v in declared_versions(state, target.instance_key))):
                     await self.render_targets(ops, [(AFTER, target.instance_key)])
+                return receipt
+            if key.startswith("reviewer_stop_"):
+                target = event.event_input.target
+                if not sid or target.session_id != sid[1]:
+                    return receipt
+                job_id = key[len("reviewer_stop_"):]
+                owner = self.reviewer_jobs.get(job_id)
+                if not owner or owner[0] != sid:
+                    return receipt
+                candidates = (
+                    declared_versions(state, target.instance_key)
+                    if target.slot_id == AFTER
+                    else state.get("versions", [])
+                    if target.slot_id == PANEL and target.instance_key in ("", "notebook")
+                    and state.get("page") == "versions" else ()
+                )
+                if not any(
+                    isinstance(v.get("reviewer"), dict)
+                    and v["reviewer"].get("id") == job_id
+                    and v["reviewer"].get("status") == "running"
+                    for v in candidates
+                ):
+                    return receipt
+                stop = self.reviewer_stops.get(job_id)
+                if stop is not None:
+                    stop.set()
                 return receipt
             if key.startswith("reviewer_run_"):
                 target = event.event_input.target
