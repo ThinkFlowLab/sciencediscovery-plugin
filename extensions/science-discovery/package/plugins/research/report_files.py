@@ -88,6 +88,45 @@ async def pin_upload(ops, state, name):
     return freeze(state, "uploads/" + name, value)
 
 
+ALIAS = re.compile(r"\[((?:sourcefile|artifact)\d+)\]")
+
+
+def inherited(previous, text):
+    """Keep a re-declared report's old aliases that are still named in its body.
+
+    Aligned with SD ProvenanceRecorder.declareWorkspaceArtifact: a report writer
+    may redeclare the same logical report without repeating declare_claim; old
+    chip references whose alias still appears in the revised text stay bound.
+    """
+    if (not isinstance(previous, dict) or not previous.get("file_claims")
+            or not previous.get("inputs")):
+        return None
+    tokens = set(ALIAS.findall(text or ""))
+    inputs = [
+        dict(item) for item in previous.get("inputs", [])
+        if isinstance(item, dict)
+        and isinstance(item.get("alias"), str)
+        and item["alias"] in tokens
+    ]
+    if not inputs:
+        return None
+    aliases = {item["alias"] for item in inputs}
+    # A new unresolved alias must come from this turn's declare_claim instead.
+    if tokens - aliases:
+        return None
+    claims = []
+    for claim in previous.get("file_claims", []):
+        if not isinstance(claim, dict):
+            continue
+        kept = [a for a in (claim.get("aliases") or []) if a in aliases]
+        if kept:
+            claims.append(dict(claim, aliases=kept))
+    if not claims:
+        return None
+    return dict(file_claims=claims, inputs=inputs, reference_schema=1,
+                sources=[], citations=[])
+
+
 async def declare(host, ops, turn, args):
     """Publish an immutable text snapshot to the current SD session only."""
     from . import output_files, programs, recovery
@@ -149,6 +188,8 @@ async def declare(host, ops, turn, args):
         attached = source_claims.attach(state, turn, sid, text)
     except ValueError as error:
         return dict(error=str(error))
+    if not attached and latest:
+        attached = inherited(latest, text)
     if not save_text(state, path, text, reply["file"].get("mimeType"), key, list(turn.get("trace", ()))):
         return dict(error="未登记。请检查重复提交、敏感信息、空文件或超过 5 万字的正文。")
     version = state["versions"][-1]
