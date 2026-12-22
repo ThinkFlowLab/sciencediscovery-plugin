@@ -231,3 +231,93 @@ class ScientificMemory(unittest.IsolatedAsyncioTestCase):
                          [("evidence", "evidence1", ev["evidence_id"])])
         trace = await self.fake.call("trace_provenance", node_id=claim["claim_id"])
         self.assertFalse(trace["broken"])
+
+
+class EvolveGraphAndChain(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.fake = FakeHost(base_state())
+        patch.dict(os.environ, {"SD_DISABLE_RECOVERY": "1"}).start()
+        patch.object(source_claims, "uploads", AsyncMock(return_value={})).start()
+        self.addCleanup(patch.stopall)
+
+    def evolve_job(self, job_id="job-1"):
+        return dict(
+            id=job_id, method="puct", metric="loss", direction="minimize",
+            objective="优化示例任务", scorecard="card-sha", winner=1,
+            calls=3, provider="model", searchStatus="succeeded",
+            nodes=[
+                dict(index=0, text="baseline", sha="a" * 64, score=0.5, probeValue=0.5),
+                dict(index=1, text="candidate", sha="b" * 64, score=0.2, gateValue=0.2, parent=0),
+                dict(index=2, text="other", sha="c" * 64, score=0.3, gateValue=0.3, parent=0),
+            ],
+        )
+
+    async def test_evolve_experiments_project_search_and_candidates_into_graph(self):
+        state = self.fake.state
+        state["experiments"] = [self.evolve_job()]
+        self.fake.state = state; self.fake.version += 1
+        graph = memory.project(memory.snapshot(state))
+        nodes = {n["key"]: n for n in graph["nodes"]}
+        self.assertIn("es-job-1", nodes)
+        self.assertEqual(nodes["es-job-1"]["kind"], "搜索")
+        self.assertIn("loss · 2 候选 · 优选 #1", nodes["es-job-1"]["title"])
+        self.assertEqual(nodes["es-job-1-0"]["kind"], "演化")
+        self.assertIn("loss 0.5", nodes["es-job-1-0"]["title"])
+        self.assertIn("优选", nodes["es-job-1-1"]["title"])
+        self.assertIn("变异", nodes["es-job-1-2"]["detail"])
+        edges = [tuple(e) for e in graph["edges"]]
+        self.assertIn(("es-job-1", "es-job-1-0", "候选"), edges)
+        self.assertIn(("es-job-1", "es-job-1-1", "优选"), edges)
+        self.assertIn(("es-job-1-0", "es-job-1-2", "变异"), edges)
+
+    async def test_job_already_projected_via_version_is_not_duplicated(self):
+        state = self.fake.state
+        job = self.evolve_job("job-v")
+        state["experiments"] = [job]
+        state["versions"] = [dict(
+            id=1, branch=0, stage="evolve", file=None, turn="t1", time="2026-12-20T00:00:00+00:00",
+            text="winner", sha=lab.digest("winner"), sources=[], citations=[], path=["Q"],
+            judgment=job, tools=[dict(name="mcp_sdresearch_evolve_run", id="job-v", sha="card-sha")],
+        )]
+        self.fake.state = state; self.fake.version += 1
+        graph = memory.project(memory.snapshot(state))
+        keys = {n["key"] for n in graph["nodes"]}
+        self.assertIn("jjob-v1", keys)
+        self.assertNotIn("es-job-v", keys)
+
+    async def test_get_chain_and_chain_exists_walk_supports_and_artifact(self):
+        state = self.fake.state
+        ev = await self.fake.call(
+            "declare_evidence", content="Paper A reports 42% response.",
+            source_paper_link="10.1/a")
+        claim = await self.fake.call(
+            "declare_claim", content="Response rate was 42%.",
+            cites_evidence_aliases={"evidence1": ev["evidence_id"]})
+        state = self.fake.state
+        science_memory.attach_report(state, "req-1", state["versions"][-1] if state["versions"] else self.version())
+        # ensure a report version exists for stated_in
+        if not state["versions"]:
+            state["versions"].append(self.version())
+            science_memory.attach_report(state, "req-1", state["versions"][-1])
+        self.fake.state = state; self.fake.version += 1
+        chain = await self.fake.call(
+            "get_chain", node_id=claim["claim_id"], kind="supports")
+        self.assertIn(ev["evidence_id"], [n["id"] for n in chain["nodes"]])
+        self.assertEqual(chain["kind"], "supports")
+        self.assertFalse(chain["broken"])
+        exists = await self.fake.call(
+            "chain_exists", node_id=claim["claim_id"], kinds=["supports", "artifact"])
+        self.assertTrue(exists["chains"]["supports"])
+        self.assertIn("artifact", exists["chains"])
+        upstream = await self.fake.call(
+            "get_chain", node_id=claim["claim_id"], kind="upstream")
+        self.assertFalse(upstream["broken"])
+        self.assertTrue(upstream["chain"])
+        missing = await self.fake.call("get_chain", node_id="missing-node")
+        self.assertIn("error", missing)
+
+    def version(self):
+        text = "report [evidence1]"
+        return dict(id=1, branch=0, stage="report", file=None, turn="t1",
+                    time="2026-12-20T00:00:00+00:00", text=text,
+                    sha=lab.digest(text), sources=[], citations=[], path=["Q"])

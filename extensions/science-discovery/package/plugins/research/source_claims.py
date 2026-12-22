@@ -71,6 +71,19 @@ async def invoke(host, ops, turn, name, args):
         return science_memory.trace_graph(
             state, args.get("node_id"), args.get("target_label", "ResearchGoal"),
             args.get("max_hops", 24))
+    if name == "get_chain":
+        state = unpack(await recovery.get(ops, STATE))
+        if not active():
+            return dict(error="inactive_tool_context")
+        return science_memory.chain_graph(
+            state, args.get("node_id"), args.get("kind", "upstream"),
+            args.get("max_hops", 24))
+    if name == "chain_exists":
+        state = unpack(await recovery.get(ops, STATE))
+        if not active():
+            return dict(error="inactive_tool_context")
+        return science_memory.chain_exists_tool(
+            state, args.get("node_id"), args.get("kinds"))
     if name == "delete_memory":
         result = await science_memory.delete_tool(ops, args)
         if not active():

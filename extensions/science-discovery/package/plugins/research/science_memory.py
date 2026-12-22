@@ -403,6 +403,119 @@ def trace_graph(state, node_id, target_label="ResearchGoal", max_hops=24):
                 reason="找不到通往研究目标的来源链（断点：" + node_id + "）。")
 
 
+CHAIN_KINDS = ("supports", "artifact", "task", "upstream")
+CHAIN_RULES = {
+    "supports": [
+        ("in", {"支持", "依据", "引用文件"}),
+        ("in", {"提取自", "题录来源"}),
+        ("out", {"出自"}),
+    ],
+    "artifact": [
+        ("out", {"引用文件", "引用证据", "引用成果", "证据快照", "收录证据",
+                 "输入版本", "提取自", "下一版"}),
+        ("in", {"形成"}),
+    ],
+    "task": [
+        ("out", {"形成", "展开", "研究树", "记录", "关联实验", "搜索"}),
+        ("in", {"下一版"}),
+    ],
+}
+
+
+def chain_graph(state, node_id, kind="upstream", max_hops=24):
+    from . import memory
+
+    if kind not in CHAIN_KINDS:
+        return {"error": "invalid_chain_kind", "message": "不支持的链路类型。"}
+    if not isinstance(node_id, str) or not node_id.strip() or len(node_id) > 160:
+        return {"error": "invalid_node_id", "message": "节点编号无效。"}
+    if type(max_hops) is not int or not 1 <= max_hops <= 32:
+        return {"error": "invalid_max_hops", "message": "max_hops 必须在 1 到 32 之间。"}
+    if kind == "upstream":
+        traced = trace_graph(state, node_id, "ResearchGoal", max_hops)
+        if "error" in traced:
+            return traced
+        nodes = [dict(item) for item in traced["chain"]]
+        edges = []
+        for previous, current in zip(nodes, nodes[1:]):
+            edges.append([previous["id"], current["id"], current.get("via_edge", "")])
+        return dict(node_id=node_id, kind=kind, nodes=nodes, edges=edges,
+                    chain=nodes, broken=traced["broken"], truncated=traced["truncated"],
+                    reason=traced.get("reason", ""), found=True)
+    graph = memory.project(memory.snapshot(state))
+    nodes = {node["key"]: node for node in graph["nodes"]}
+    if node_id not in nodes:
+        return {"error": "not_found", "message": "找不到起始节点。"}
+    outgoing, incoming = {}, {}
+    for source, target, relation in graph["edges"]:
+        if source in nodes and target in nodes:
+            outgoing.setdefault(source, []).append((target, relation))
+            incoming.setdefault(target, []).append((source, relation))
+
+    def shaped(key, via_edge=""):
+        node = nodes[key]
+        node_kind = node.get("kind") or ""
+        return dict(id=key, key=key, kind=node_kind,
+                    label=KIND_TO_LABEL.get(node_kind, node_kind or "Node"),
+                    excerpt=str(node.get("title") or "")[:200], via_edge=via_edge)
+
+    rules = CHAIN_RULES[kind]
+    start = shaped(node_id)
+    result_nodes = [start]
+    result_edges = []
+    seen = {node_id}
+    queue = [(node_id, 0)]
+    frontier_more = False
+    while queue:
+        current, depth = queue.pop(0)
+        if depth >= max_hops:
+            for direction, allowed in rules:
+                table = incoming if direction == "in" else outgoing
+                if any(neighbor not in seen and relation in allowed
+                       for neighbor, relation in table.get(current, [])):
+                    frontier_more = True
+            continue
+        for direction, allowed in rules:
+            table = incoming if direction == "in" else outgoing
+            for neighbor, relation in table.get(current, []):
+                if neighbor in seen or relation not in allowed:
+                    continue
+                seen.add(neighbor)
+                target = shaped(neighbor, relation)
+                if direction == "in":
+                    result_edges.append([neighbor, current, relation])
+                else:
+                    result_edges.append([current, neighbor, relation])
+                result_nodes.append(target)
+                queue.append((neighbor, depth + 1))
+    found = len(result_nodes) > 1
+    broken = not found
+    reason = "" if found else "该节点没有匹配此链路类型的关系。"
+    if frontier_more:
+        truncated = True
+        reason = "达到跳数上限，链路未走完。"
+    else:
+        truncated = False
+    return dict(node_id=node_id, kind=kind, nodes=result_nodes, edges=result_edges,
+                chain=result_nodes, broken=broken, truncated=truncated,
+                reason=reason, found=True)
+
+
+def chain_exists_tool(state, node_id, kinds):
+    if not isinstance(kinds, list) or not 1 <= len(kinds) <= 8:
+        return {"error": "invalid_kinds", "message": "kinds 必须是 1 到 8 个链路类型。"}
+    result = {}
+    for kind in kinds:
+        if kind not in CHAIN_KINDS:
+            return {"error": "invalid_chain_kind", "message": "不支持的链路类型。"}
+        # Existence is computed from the immediate hop set without a hop limit.
+        chain = chain_graph(state, node_id, kind, 1)
+        if "error" in chain:
+            return chain
+        result[kind] = not chain["broken"] or chain["truncated"]
+    return {"node_id": node_id, "chains": result}
+
+
 # --- async tool entry points -------------------------------------------------
 
 async def mutate(ops, change):

@@ -12,7 +12,8 @@ from .report_refs import cited
 def snapshot(state):
     """Expose graph inputs to the local MCP without draft code or model credentials."""
     data = {k: state[k] for k in ("branches", "versions", "memory_center",
-                                  "memory_evidence", "memory_claims") if k in state}
+                                  "memory_evidence", "memory_claims",
+                                  "experiments") if k in state}
     d = state.get("design") or {}
     if d.get("step") and d.get("objective") and d.get("status") != "done":
         data["design"] = {k: d[k] for k in ("id", "ix", "status", "algorithm", "objective")
@@ -332,6 +333,74 @@ def project(state):
                 target = "v" + target.split("-", 1)[1]
             if target in nodes and target != item["id"]:
                 link(nodes[target], claim, "支持")
+    projected_jobs = set()
+    for version in state.get("versions", []):
+        job = version.get("judgment") if isinstance(version, dict) else None
+        if isinstance(job, dict) and job.get("id"):
+            projected_jobs.add(job["id"])
+    search_jobs = []
+    for job in state.get("experiments", []) or []:
+        if isinstance(job, dict) and job.get("id"):
+            search_jobs.append(job)
+    for branch in state.get("branches", []) or []:
+        run = branch.get("run") if isinstance(branch, dict) else None
+        if isinstance(run, dict):
+            for job in run.get("judged") or []:
+                if isinstance(job, dict) and job.get("id"):
+                    search_jobs.append(job)
+    for job in search_jobs:
+        job_id = str(job["id"])
+        if job_id in projected_jobs:
+            continue
+        projected_jobs.add(job_id)
+        method = "OpenEvolve" if job.get("method") in ("open", "openevolve") else str(job.get("method") or "Evolve").upper()
+        metric = str(job.get("metric") or "")
+        job_nodes = [x for x in (job.get("nodes") or []) if isinstance(x, dict)]
+        winner = job.get("winner")
+        count = max(0, len(job_nodes) - 1)
+        title = f"{method} · {metric}" if metric else method
+        title += f" · {count} 候选"
+        if isinstance(winner, int):
+            title += f" · 优选 #{winner}"
+        search = add(
+            "es-" + job_id, "搜索", title,
+            " · ".join(filter(None, (str(job.get("objective") or "")[:120],
+                                      "评分规则 " + str(job.get("scorecard") or ""),
+                                      "实验编号 " + job_id))),
+        )
+        owner = nodes.get("b" + str(job.get("ix", 0)))
+        if owner:
+            link(owner, search, "搜索")
+        anchor = job.get("link") or {}
+        if anchor.get("tree") and anchor.get("node"):
+            source = nodes.get(f"h{anchor.get('tree')}-{anchor.get('node')}")
+            if source:
+                link(source, search, "关联实验")
+        for item in job_nodes:
+            index = item.get("index")
+            if type(index) is not int or index < 0 or index > 1000:
+                continue
+            label = "基线" if index == 0 else f"候选 #{index}"
+            measured = item.get("gateValue", item.get("probeValue"))
+            score = item.get("score")
+            if isinstance(measured, (int, float)) and metric:
+                label += f" · {metric} {measured:.6g}"
+            elif isinstance(score, (int, float)):
+                label += f" · 得分 {score:.6g}"
+            if index == winner:
+                label += " · 优选"
+            detail = f"{method} · SHA-256 {item.get('sha', '')}"
+            if item.get("parent") is not None:
+                detail += f" · 变异自 #{item.get('parent')}"
+            node = add(f"es-{job_id}-{index}", "演化", label, detail)
+            link(search, node, "候选")
+            if index == winner:
+                link(search, node, "优选")
+            parent = item.get("parent")
+            if type(parent) is int:
+                parent_key = f"es-{job_id}-{parent}"
+                if parent_key in nodes:
+                    link(nodes[parent_key], node, "变异")
     return dict(
         nodes=[n.props for n in nodes.values()],
         edges=[

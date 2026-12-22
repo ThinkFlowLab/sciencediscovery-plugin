@@ -77,6 +77,22 @@ SPECS = {
          "node_id": string(160)},
         ["node_type", "node_id"],
     ),
+    "get_chain": (
+        "Read a short directed chain around one memory-graph node. kind=supports follows supporting evidence "
+        "and claims; artifact follows version inputs/dependencies; task follows research task/branch links; "
+        "upstream traces provenance to the ResearchGoal. Returns {nodes, edges, chain, broken, truncated}.",
+        {"node_id": string(160),
+         "kind": {"type": "string", "enum": ["supports", "artifact", "task", "upstream"]},
+         "max_hops": {"type": "integer", "minimum": 1, "maximum": 32}},
+        ["node_id"],
+    ),
+    "chain_exists": (
+        "Check whether a node has at least one hop for each requested chain kind. Returns {chains: {kind: bool}}.",
+        {"node_id": string(160),
+         "kinds": {"type": "array", "items": {"type": "string",
+                                              "enum": ["supports", "artifact", "task", "upstream"]}}},
+        ["node_id", "kinds"],
+    ),
     "run_shell": (
         "Run a foreground command on the session-bound SD Runner, or native WorkSwarm bash if unbound. "
         "Host permissions apply. Pass command only. No background execution. "
@@ -685,7 +701,7 @@ async def invoke(host, ops, name, args):
     if name == "run_shell":
         return await run_shell(host, ops, turn, args)
     if name in ("query_graph", "declare_claim", "declare_evidence",
-                "trace_provenance", "delete_memory"):
+                "trace_provenance", "delete_memory", "get_chain", "chain_exists"):
         from . import source_claims
 
         return await source_claims.invoke(host, ops, turn, name, args)
