@@ -1,0 +1,265 @@
+{
+  "upstream_commit": "3847d728a",
+  "plugin_baseline": "bc1e375 (0.9.244)",
+  "counts": {
+    "等价": 10,
+    "不适用": 6,
+    "依赖宿主": 2,
+    "可直接补齐": 5
+  },
+  "items": [
+    {
+      "id": "A1",
+      "group": "A",
+      "description": "产品 web_search/web_fetch 工具注册与工作区接入",
+      "source": "packages/data-source/src/web/workspace-tools.ts:export function createWebWorkspaceTools",
+      "upstream_test": "packages/data-source/src/broker.test.ts::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/extension.py:64",
+      "note": "方案确定直接使用宿主联网搜索；插件在 ALLOWED 放行宿主搜索/抓取工具，在 prompt_sd 中要求先检索再抓取",
+      "host_need": ""
+    },
+    {
+      "id": "A2",
+      "group": "A",
+      "description": "免费搜索引擎类型、顺序、并发集合与兜底集合",
+      "source": "packages/schema/src/web.ts:export const FREE_SEARCH_RACE",
+      "upstream_test": "packages/schema/src/evolve-budget.test.ts::",
+      "judgment": "不适用",
+      "plugin_location": "",
+      "note": "插件环境不实现 SD 的 FreeSearchEngine 类型与并发集合；宿主有自己的免费引擎开关（FREE_SEARCH_DDG_ENABLED/BING）",
+      "host_need": ""
+    },
+    {
+      "id": "A3",
+      "group": "A",
+      "description": "Keenable 免密钥搜索适配（X-Keenable-Title、结果映射）",
+      "source": "packages/data-source/src/web/native/free-engines.ts:export async function searchKeenable",
+      "upstream_test": "packages/data-source/src/web/native/providers.test.ts::",
+      "judgment": "不适用",
+      "plugin_location": "",
+      "note": "宿主 WorkSwarm 0.2.11.beta1 无 Keenable 免密钥搜索；不搬 SD 自研搜索实现",
+      "host_need": ""
+    },
+    {
+      "id": "A4",
+      "group": "A",
+      "description": "DuckDuckGo 搜索及 Jina 中转",
+      "source": "packages/data-source/src/web/native/free-engines.ts:duckduckgo_jina_search_template",
+      "upstream_test": "packages/data-source/src/web/native/providers.test.ts::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/extension.py:64",
+      "note": "宿主 free_search/ fetch_webpage 提供 DuckDuckGo 及 Jina 读取能力；插件只透传工具名",
+      "host_need": ""
+    },
+    {
+      "id": "A5",
+      "group": "A",
+      "description": "Bing 兜底搜索",
+      "source": "packages/data-source/src/web/native/free-engines.ts:bing.",
+      "upstream_test": "packages/data-source/src/web/native/providers.test.ts::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/prompt_sd.py:58",
+      "note": "宿主免费搜索支持 Bing 开关（FREE_SEARCH_BING_ENABLED）",
+      "host_need": ""
+    },
+    {
+      "id": "A6",
+      "group": "A",
+      "description": "免费引擎并发竞速：先成功者胜出并取消另一路",
+      "source": "packages/data-source/src/web/broker.ts:Promise.race(pending.values())",
+      "upstream_test": "packages/data-source/src/broker.test.ts::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/extension.py:64",
+      "note": "宿主内部按自身顺序尝试免费引擎，用户得到检索结果；插件不复制并发竞速实现",
+      "host_need": ""
+    },
+    {
+      "id": "A7",
+      "group": "A",
+      "description": "Keenable 429 冷却：按 resets_at 跳过",
+      "source": "packages/data-source/src/web/broker.ts:keenableCooldownUntil",
+      "upstream_test": "packages/data-source/src/broker.test.ts::",
+      "judgment": "不适用",
+      "plugin_location": "",
+      "note": "宿主无 Keenable 冷却机制，对应源不存在",
+      "host_need": ""
+    },
+    {
+      "id": "A8",
+      "group": "A",
+      "description": "付费搜索供应商（Perplexity/Bocha/Serper/Jina/DeepSeek）",
+      "source": "packages/schema/src/web.ts:PaidSearchProvider",
+      "upstream_test": "packages/data-source/src/web/native/providers.test.ts::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/extension.py:64",
+      "note": "宿主有 paid_search 与 Perplexity/Bocha/Serper/Jina 密钥配置；插件按科研提示词不主动放行 paid_search，由宿主设置页管理",
+      "host_need": ""
+    },
+    {
+      "id": "A9",
+      "group": "A",
+      "description": "Web 结果缓存键与缓存类",
+      "source": "packages/data-source/src/web/cache.ts:export class WebCache",
+      "upstream_test": "packages/data-source/src/cache.test.ts::",
+      "judgment": "不适用",
+      "plugin_location": "",
+      "note": "SD WebCache 不迁移；宿主负责自身请求与缓存，插件不维护搜索缓存",
+      "host_need": ""
+    },
+    {
+      "id": "A10",
+      "group": "A",
+      "description": "URL 公网校验与 SSRF 防护",
+      "source": "packages/data-source/src/web/native/url-guard.ts:export async function assertPublicUrl",
+      "upstream_test": "packages/data-source/src/web/native/provider-contract.test.ts::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/extension.py:64",
+      "note": "宿主 fetch_webpage 含公网 URL 校验（unsafe_public_https_url_reason）与权限上下文；插件不绕过宿主安全检查",
+      "host_need": ""
+    },
+    {
+      "id": "A11",
+      "group": "A",
+      "description": "页面抓取与正文提取",
+      "source": "packages/data-source/src/web/native/fetch.ts:export async function fetchJina",
+      "upstream_test": "packages/data-source/src/web/native/provider-contract.test.ts::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/extension.py:64",
+      "note": "宿主 fetch_webpage/free_search 自带网页正文提取与结果渲染；插件只使用 host 返回",
+      "host_need": ""
+    },
+    {
+      "id": "B1",
+      "group": "B",
+      "description": "设置页免费引擎开关与隐私说明",
+      "source": "apps/desktop/src/views/settings/WebSearchSettings.tsx:settings.freeSearchEngines",
+      "upstream_test": "services/api/src/web-settings-api.test.ts::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/prompt_sd.py:58",
+      "note": "宿主设置页提供免费搜索开关（设置→智能体→联网搜索），config.get/set 持久化；插件不重复做设置页",
+      "host_need": ""
+    },
+    {
+      "id": "B2",
+      "group": "B",
+      "description": "设置页缓存时间配置",
+      "source": "apps/desktop/src/views/settings/WebSearchSettings.tsx:cacheHeading",
+      "upstream_test": "services/api/src/web-settings-api.test.ts::",
+      "judgment": "依赖宿主",
+      "plugin_location": "",
+      "note": "宿主配置面板无缓存时间 TTL 项（config.get 无 cache/search TTL 字段）；插件无接口可设",
+      "host_need": "R1"
+    },
+    {
+      "id": "B3",
+      "group": "B",
+      "description": "代理配置入口（原版已移出页面的说明）",
+      "source": "apps/desktop/src/views/settings/WebSearchSettings.tsx:proxyMoved",
+      "upstream_test": "services/api/src/configuration/web-adapter.integration.test.ts::",
+      "judgment": "依赖宿主",
+      "plugin_location": "",
+      "note": "宿主 config.get 仅暴露 free_search_proxy_url 文本且前端无代理 CRUD/连通性测试；无 Web 与 MCP 独立代理策略配置",
+      "host_need": "R2"
+    },
+    {
+      "id": "B4",
+      "group": "B",
+      "description": "Web 配置适配器：字段、读取、补丁与校验",
+      "source": "services/api/src/configuration/web-adapter.ts:export function webConfigurationFields",
+      "upstream_test": "services/api/src/configuration/web-adapter.integration.test.ts::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/extension.py:64",
+      "note": "宿主 config.get/config.set 管理搜索开关与密钥字段（JINA/BOCHA/SERPER/PERPLEXITY），见 config_set_handlers.py:372-375,384-386",
+      "host_need": ""
+    },
+    {
+      "id": "B5",
+      "group": "B",
+      "description": "设置 API 校验：未知引擎/字段返回 400",
+      "source": "services/api/src/web-settings-api.test.ts:unknown free search engine",
+      "upstream_test": "services/api/src/web-settings-api.test.ts::",
+      "judgment": "等价",
+      "plugin_location": "package/plugins/research/extension.py:64",
+      "note": "宿主配置面板校验未知键/值；插件不新增设置接口",
+      "host_need": ""
+    },
+    {
+      "id": "C1",
+      "group": "C",
+      "description": "JiuwenSwarm 后端隐藏宿主自带网页工具",
+      "source": "services/api/src/agent-run/jiuwenswarm-agent.ts:hiddenJiuwenSwarmTools",
+      "upstream_test": "services/api/src/agent-run/jiuwenswarm-agent.test.ts::",
+      "judgment": "不适用",
+      "plugin_location": "",
+      "note": "插件运行在 WorkSwarm 宿主内，不剥离宿主工具；只通过 ALLOWED 控制科研模式放行范围",
+      "host_need": ""
+    },
+    {
+      "id": "C2",
+      "group": "C",
+      "description": "提示词改用产品 web_search/web_fetch 并忽略宿主推荐",
+      "source": "services/api/src/agent-run/jiuwenswarm-agent.ts:ScienceDiscovery's `web_search` and `web_fetch` tools",
+      "upstream_test": "services/api/src/agent-run/jiuwenswarm-agent.test.ts::",
+      "judgment": "可直接补齐",
+      "plugin_location": "package/plugins/research/prompt_sd.py:58",
+      "note": "原版替换提示词为自家工具名；插件改为按宿主实际工具名（free_search/fetch_webpage/web_search/web_fetch）替换工作区网页提示",
+      "host_need": ""
+    },
+    {
+      "id": "C3",
+      "group": "C",
+      "description": "联网权限关闭的会话不暴露搜索/抓取工具",
+      "source": "services/api/src/agent-run/jiuwenswarm-agent.ts:a run without web_search or web_fetch",
+      "upstream_test": "services/api/src/agent-run/jiuwenswarm-agent.test.ts::",
+      "judgment": "不适用",
+      "plugin_location": "",
+      "note": "搜索开关全关时宿主不暴露搜索工具；插件由提示词声明无可用联网工具时不得声称已检索/已读网页",
+      "host_need": ""
+    },
+    {
+      "id": "C4",
+      "group": "C",
+      "description": "产品工具名与宿主工具名映射表",
+      "source": "services/api/src/agent-run/jiuwenswarm-agent.ts:export const JIUWENSWARM_WEB_TOOLS",
+      "upstream_test": "services/api/src/agent-run/jiuwenswarm-agent.test.ts::",
+      "judgment": "可直接补齐",
+      "plugin_location": "package/plugins/research/extension.py:64",
+      "note": "插件 ALLOWED 原缺少宿主实际工具名 free_search/mcp_free_search/mcp_fetch_webpage；已补齐并保持 paid_search 拒绝",
+      "host_need": ""
+    },
+    {
+      "id": "D1",
+      "group": "D",
+      "description": "原版搜索引擎适配测试",
+      "source": "packages/data-source/src/web/native/providers.test.ts:test(",
+      "upstream_test": "packages/data-source/src/web/native/providers.test.ts::",
+      "judgment": "可直接补齐",
+      "plugin_location": "tests/test_web_search_host.py",
+      "note": "新增插件测试覆盖 host 工具名放行、付费搜索拒绝、提示词按实际工具名替换与无工具声明",
+      "host_need": ""
+    },
+    {
+      "id": "D2",
+      "group": "D",
+      "description": "原版供应商契约测试",
+      "source": "packages/data-source/src/web/native/provider-contract.test.ts:test(",
+      "upstream_test": "packages/data-source/src/web/native/provider-contract.test.ts::",
+      "judgment": "可直接补齐",
+      "plugin_location": "tests/test_web_search_host.py",
+      "note": "同上，新增测试覆盖搜索/抓取工具组合与不可用分支",
+      "host_need": ""
+    },
+    {
+      "id": "D3",
+      "group": "D",
+      "description": "原版设置 API 测试",
+      "source": "services/api/src/web-settings-api.test.ts:test(",
+      "upstream_test": "services/api/src/web-settings-api.test.ts::",
+      "judgment": "可直接补齐",
+      "plugin_location": "tests/test_web_search_host.py",
+      "note": "新增测试覆盖 permitted 与提示词分支；宿主设置 API 真机证据单列",
+      "host_need": ""
+    }
+  ]
+}
