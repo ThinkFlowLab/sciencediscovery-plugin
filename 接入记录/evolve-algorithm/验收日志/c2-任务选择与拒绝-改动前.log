@@ -1,0 +1,76 @@
+2026-12-22 16:17:10 | common | default_trace_id | INFO | Registered connector pool type: default
+2026-12-22 16:17:10 | common | default_trace_id | INFO | Registered connector pool type: httpx
+.EEF..FF
+======================================================================
+ERROR: test_command_and_tool_accept_registered_or_era_algorithm (tests.test_evolve_algorithms.AlgorithmRegistry.test_command_and_tool_accept_registered_or_era_algorithm)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/tmp/sd-pre-c2/extensions/science-discovery/tests/test_evolve_algorithms.py", line 125, in test_command_and_tool_accept_registered_or_era_algorithm
+    self.assertEqual(flags["algorithm"], "puct")
+                     ~~~~~^^^^^^^^^^^^^
+KeyError: 'algorithm'
+
+======================================================================
+ERROR: test_default_algorithms_keep_previous_behaviour (tests.test_evolve_algorithms.AlgorithmRegistry.test_default_algorithms_keep_previous_behaviour)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/sd-pre-c2/extensions/science-discovery/tests/test_evolve_algorithms.py", line 184, in test_default_algorithms_keep_previous_behaviour
+    self.assertEqual(experiment.method_label("open"), "OpenEvolve")
+                     ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'package.plugins.research.experiment' has no attribute 'method_label'
+
+======================================================================
+FAIL: test_registered_module_algorithm_is_selected_by_task (tests.test_evolve_algorithms.AlgorithmRegistry.test_registered_module_algorithm_is_selected_by_task)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/tmp/sd-pre-c2/extensions/science-discovery/tests/test_evolve_algorithms.py", line 107, in test_registered_module_algorithm_is_selected_by_task
+    self.assertEqual(experiment.algorithm(d), "GridProbe")
+AssertionError: 'PUCT' != 'GridProbe'
+- PUCT
++ GridProbe
+
+
+======================================================================
+FAIL: test_unknown_algorithm_is_refused_everywhere_without_creating_run (tests.test_evolve_algorithms.AlgorithmRegistry.test_unknown_algorithm_is_refused_everywhere_without_creating_run)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/tmp/sd-pre-c2/extensions/science-discovery/tests/test_evolve_algorithms.py", line 135, in test_unknown_algorithm_is_refused_everywhere_without_creating_run
+    self.assertIn("未知算法 nope", flags.get("algorithmError", ""))
+AssertionError: '未知算法 nope' not found in ''
+
+======================================================================
+FAIL: test_unknown_registered_algorithm_edit_keeps_existing_choice (tests.test_evolve_algorithms.AlgorithmRegistry.test_unknown_registered_algorithm_edit_keeps_existing_choice)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/tmp/sd-pre-c2/extensions/science-discovery/tests/test_evolve_algorithms.py", line 168, in test_unknown_registered_algorithm_edit_keeps_existing_choice
+    self.assertTrue(extension.update(state, "ed_algorithm", "era"))
+AssertionError: False is not true
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.163s
+
+FAILED (failures=3, errors=2)

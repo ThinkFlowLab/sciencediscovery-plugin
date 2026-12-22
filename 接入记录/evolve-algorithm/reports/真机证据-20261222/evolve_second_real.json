@@ -1,0 +1,92 @@
+{
+  "version_query": [
+    [
+      "science.discovery.brand",
+      "0.9.245",
+      "success"
+    ],
+    [
+      "science.discovery.research",
+      "0.9.245",
+      "success"
+    ]
+  ],
+  "failure_retry": [
+    {
+      "after": "confirm1",
+      "chat": [
+        "基线试跑失败。评估器没有输出结果。请把 JSON 写入 SCIENCE_AGENT_RESULT 指定的文件。遇到无效候选时写入 valid=false 和原因，再正常退出。"
+      ],
+      "status": "design",
+      "error": "基线试跑失败。评估器没有输出结果。请把 JSON 写入 SCIENCE_AGENT_RESULT 指定的文件。遇到无效候选时写入 valid=false 和原因，再正常退出。",
+      "panel_tail": [
+        "文献",
+        "图谱",
+        "实验进展",
+        "按给定数列预测下一项，比较零增长基线与线性外推的平均绝对误差",
+        "什么算更好",
+        "步骤 1 / 4",
+        "mae 越低越好。清单 experiment.json，文件 baseline.py、evaluate.py、linear.py。请先核对代码。确认后在隔离环境运行基线和无效候选。 基线试跑失败。评估器没有输出结果。请把 JSON 写入 SCIENCE_AGENT_RESULT 指定的文件。遇到无效候选时写入 valid=false 和原因，再正常退出。",
+        "在主对话逐步确认 · 最多扩展 1 次"
+      ]
+    },
+    {
+      "after": "retry",
+      "chat": [
+        "已读取 OpenEvolve 实验清单。请核对目标和代码，确认后试跑基线。\n\n按给定数列预测下一项，比较零增长基线与线性外推的平均绝对误差"
+      ],
+      "status": "design",
+      "error": null
+    },
+    {
+      "after": "确认检查点 1",
+      "chat": [
+        "bwrap · 两次基线复评 mae 越低越好，实测 2.25。无效候选已拒绝。探索、复评、测试各分配 4、4、2 个分片，种子 0。"
+      ],
+      "status": "design",
+      "step": 2
+    },
+    {
+      "after": "确认检查点 2",
+      "chat": [
+        "openevolve · 最多 1 次扩展 · 1 个工作器。使用项目候选，不调用额外模型。确认后在隔离环境运行。"
+      ],
+      "status": "design",
+      "step": 3
+    },
+    {
+      "after": "确认检查点 3",
+      "chat": [
+        "测试分片 · mae 基线 2.5 → 优选 0（越低越好）。复评分最高为 #1。 项目候选 · 已评测 1 个新候选 · 模型调用 0 次。 归一化得分达到目标，搜索结束。复评指标为 0，仅代表本组样本与评分规则下的结果。建议用独立参照和新样本复核。"
+      ],
+      "status": "done",
+      "step": 4
+    }
+  ],
+  "stop": {
+    "observed": "state_progress",
+    "status": "cancelled",
+    "step": 4,
+    "panel_tail": [
+      "研究树",
+      "Evolve",
+      "成果",
+      "预览",
+      "文献",
+      "图谱",
+      "实验进展",
+      "慢速候选停止测试：比较线性预测的平均绝对误差",
+      "已取消",
+      "步骤 4 / 4",
+      "已取消本次实验。",
+      "在主对话逐步确认 · 最多扩展 4 次",
+      "重新验证",
+      "确认前不会启动搜索。",
+      "复评 · 归一化得分",
+      "新候选 0 / 4",
+      "baseline.py",
+      "试跑 MAE ↓  2",
+      "0.933333333"
+    ]
+  }
+}

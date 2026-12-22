@@ -1,0 +1,173 @@
+{
+  "version_query": [
+    [
+      "science.discovery.brand",
+      "0.9.245",
+      "success"
+    ],
+    [
+      "science.discovery.research",
+      "0.9.245",
+      "success"
+    ]
+  ],
+  "panel_session": "web_1a29cfe07e4_2af82db86c94",
+  "panel_info_texts": [
+    "PUCT",
+    "已注册算法",
+    "2 个",
+    "PUCT",
+    "PUCT 树搜索（原版 era 别名兼容）",
+    "单次上限 16,000 / 96,000 tokens（思考关/开）",
+    "OpenEvolve",
+    "OpenEvolve 岛屿归档搜索",
+    "单次上限 16,000 / 128,000 tokens（思考关/开）",
+    "算法可在「搜索算法」切换，或用 /evolve-design --algorithm <name> 指定。"
+  ],
+  "bar_texts": [
+    "Evolve",
+    "PUCT",
+    "⌄",
+    "逐步确认",
+    "⌄",
+    "看板"
+  ],
+  "algorithm_menu_present": true,
+  "state_after_menu": {
+    "mode": "evolve",
+    "page": "evolve"
+  },
+  "unknown": {
+    "send_ok": true,
+    "chat": [
+      "未知算法 nope。可用算法：puct、openevolve。未创建或启动实验。"
+    ],
+    "design": {
+      "algorithm": "puct",
+      "status": "design",
+      "step": 1,
+      "error": "未知算法 nope。可用算法：puct、openevolve。未创建或启动实验。",
+      "auto": false
+    },
+    "panel_tail": [
+      "文献",
+      "图谱",
+      "实验进展",
+      "按给定数列预测下一项，比较零增长基线与线性外推的平均绝对误差",
+      "什么算更好",
+      "步骤 1 / 4",
+      "mae 越低越好。清单 experiment.json，文件 baseline.py、evaluate.py、linear.py。请先核对代码。确认后在隔离环境运行基线和无效候选。 未知算法 nope。可用算法：puct、openevolve。未创建或启动实验。",
+      "在主对话逐步确认 · 最多扩展 1 次"
+    ]
+  },
+  "flow_session": "web_1a29cfe688f_777eae96d4db",
+  "flow": [
+    {
+      "msg": "/evolve-design --algorithm openevolve experiment.json",
+      "send_ok": true,
+      "chat": [
+        "已读取 OpenEvolve 实验清单。请核对目标和代码，确认后试跑基线。\n\n按给定数列预测下一项，比较零增长基线与线性外推的平均绝对误差",
+        "当前检查点仍是设计步骤的第 1 步（step 0），也就是**说明可测目标和指标**。我已经读取了工作区里的 `experiment.json`、`baseline.py`、`linear.py` 和 `evaluate.py`，并查询了本机的可用预算；目前还没有试运行任何基线，也没有执行任何评估器。\n\n**设计要点**\n\n- **优化目标与指标**：对给定的数列，用它的前 4 项预测第 5 项，使平均绝对误差 `mae` 最小（`direction = minimize`，归一化范围为 `[0, 20]`，评估器实际返回的取值区间为 0–1）。\n- **样本来源**：评估器在运行时根据 `SCIENCE_AGENT_SHARDS` 给出的分片索引，构造等差数列 `series[j] = i + j·step`（其中 `step = 1 + i % 4`），再取前 4 项作为输入。这些数据属于**评估器按分片构造的可复现合成测试输入**，并不是你的真实样本；数据覆盖范围仅限于这类公差为 1–4 的等差数列。\n- **基线**：`baseline.py` 直接返回数列的最后一项，相当于零增长预测。\n- **候选**：清单中已经提供了 `linear.py`，它用最后两项的差值做线性外推，即 `2·x[-1] − x[-2]`。\n- **评估设定**：默认分为探索 6 片、复评 12 "
+      ],
+      "design": {
+        "algorithm": "openevolve",
+        "status": "design",
+        "step": 1,
+        "error": null,
+        "rounds": 1,
+        "workers": 1
+      },
+      "job_method": null
+    },
+    {
+      "msg": "确认检查点 1",
+      "send_ok": true,
+      "chat": [
+        "bwrap · 两次基线复评 mae 越低越好，实测 2.25。无效候选已拒绝。探索、复评、测试各分配 4、4、2 个分片，种子 0。"
+      ],
+      "design": {
+        "algorithm": "openevolve",
+        "status": "design",
+        "step": 2,
+        "error": null,
+        "rounds": 1,
+        "workers": 1
+      },
+      "job_method": null
+    },
+    {
+      "msg": "确认检查点 2",
+      "send_ok": true,
+      "chat": [
+        "openevolve · 最多 1 次扩展 · 1 个工作器。使用项目候选，不调用额外模型。确认后在隔离环境运行。"
+      ],
+      "design": {
+        "algorithm": "openevolve",
+        "status": "design",
+        "step": 3,
+        "error": null,
+        "rounds": 1,
+        "workers": 1
+      },
+      "job_method": null
+    },
+    {
+      "msg": "确认检查点 3",
+      "send_ok": true,
+      "chat": [
+        "测试分片 · mae 基线 2.5 → 优选 0（越低越好）。复评分最高为 #1。 项目候选 · 已评测 1 个新候选 · 模型调用 0 次。 归一化得分达到目标，搜索结束。复评指标为 0，仅代表本组样本与评分规则下的结果。建议用独立参照和新样本复核。"
+      ],
+      "design": {
+        "algorithm": "openevolve",
+        "status": "done",
+        "step": 4,
+        "error": null,
+        "rounds": 1,
+        "workers": 1
+      },
+      "job_method": "open"
+    }
+  ],
+  "flow_final_job": {
+    "method": "open",
+    "status": null,
+    "winner": 1,
+    "evaluated": null
+  },
+  "flow_final_panel": [
+    "研究树",
+    "Evolve",
+    "成果",
+    "预览",
+    "文献",
+    "图谱",
+    "实验进展",
+    "按给定数列预测下一项，比较零增长基线与线性外推的平均绝对误差",
+    "测试分片 · mae",
+    "基线",
+    "2.5",
+    "优选 #1",
+    "0",
+    "变化",
+    "-100.00%",
+    "指标越低越好",
+    "搜索回放",
+    "成果溯源",
+    "复评 · 归一化得分",
+    "已尝试 1 / 1",
+    "新候选计分 1 · 未计分 0",
+    "归一化得分达到目标，搜索结束。复评指标为 0，仅代表本组样本与评分规则下的结果。建议用独立参照和新样本复核。",
+    "baseline.py",
+    "试跑 MAE ↓  2.25",
+    "0.8875",
+    "候选 1",
+    "复评 MAE ↓  0",
+    "优选",
+    "1",
+    "本地执行 · 未调用模型 · sdresearch 0.9.245 · 宿主直连",
+    "历史实验",
+    "v1 · OpenEvolve",
+    "留出 mae  2.5 → 0",
+    "按给定数列预测下一项，比较零增长基线与线性外推的平均绝对误差"
+  ]
+}

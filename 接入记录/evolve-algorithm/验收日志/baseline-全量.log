@@ -1,0 +1,170 @@
+2026-12-22 16:01:05 | common | default_trace_id | INFO | Registered connector pool type: default
+2026-12-22 16:01:05 | common | default_trace_id | INFO | Registered connector pool type: httpx
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered query expression support for milvus
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered query expression support for chroma
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser ExcelParser for .xlsx
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser ExcelParser for .csv
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser ExcelParser for .tsv
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser TxtMdParser for .txt
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser TxtMdParser for .md
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser TxtMdParser for .markdown
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser HTMLFileParser for .htm
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser HTMLFileParser for .html
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser JSONParser for .json
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser PDFParser for .pdf
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser WordParser for .docx
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser ImageParser for .png
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser ImageParser for .jpg
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser ImageParser for .jpeg
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser ImageParser for .webp
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser ImageParser for .gif
+2026-12-22 16:01:07 | common | default_trace_id | INFO | Registered parser ImageParser for .jfif
+..................[12/22/26 16:01:10] WARNING  Executing <Task finished        base_events.py:1994
+                             name='Task-77'                                     
+                             coro=<ToolCases.test_armed_does                    
+                             _not_convert_normal_chat_to_app                    
+                             roval() done, defined at                           
+                             /home/administrator/workspace/a                    
+                             gent/dev/sciencediscovery-plugi                    
+                             n-worktrees/evolve-algorithm/ex                    
+                             tensions/science-discovery/test                    
+                             s/test_agent_tools.py:818>                         
+                             result=None created at                             
+                             /home/administrator/.local/shar                    
+                             e/uv/python/cpython-3.12.13-lin                    
+                             ux-x86_64-gnu/lib/python3.12/as                    
+                             yncio/runners.py:100> took                         
+                             0.123 seconds                                      
+.................................../home/administrator/workspace/agent/dev/workswarm-trial/venv/lib/python3.12/site-packages/openjiuwen/core/common/utils/schema_utils.py:460: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'enum'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+  return Field(**field_kwargs)
+.................................../home/administrator/workspace/agent/dev/workswarm-trial/venv/lib/python3.12/site-packages/openjiuwen/core/memory/manage/mem_model/db_model.py:13: SADeprecationWarning: The declarative_mixin decorator was used only by the now removed mypy plugin so it has no longer any use and can be safely removed. (deprecated since: 2.1)
+  @declarative_mixin
+/home/administrator/workspace/agent/dev/workswarm-trial/venv/lib/python3.12/site-packages/openjiuwen/core/memory/manage/mem_model/db_model.py:24: SADeprecationWarning: The declarative_mixin decorator was used only by the now removed mypy plugin so it has no longer any use and can be safely removed. (deprecated since: 2.1)
+  @declarative_mixin
+/home/administrator/workspace/agent/dev/workswarm-trial/venv/lib/python3.12/site-packages/openjiuwen/core/memory/manage/mem_model/db_model.py:30: SADeprecationWarning: The declarative_mixin decorator was used only by the now removed mypy plugin so it has no longer any use and can be safely removed. (deprecated since: 2.1)
+  @declarative_mixin
+                    INFO     setup plugin                          plugins.py:37
+                             alembic.autogenerate.schemas                       
+                    INFO     setup plugin                          plugins.py:37
+                             alembic.autogenerate.tables                        
+                    INFO     setup plugin                          plugins.py:37
+                             alembic.autogenerate.types                         
+                    INFO     setup plugin                          plugins.py:37
+                             alembic.autogenerate.constraints                   
+                    INFO     setup plugin                          plugins.py:37
+                             alembic.autogenerate.defaults                      
+                    INFO     setup plugin                          plugins.py:37
+                             alembic.autogenerate.comments                      
+                    INFO     setup plugin                          plugins.py:37
+                             alembic.ext.checkconstraint_byname                 
+/home/administrator/workspace/agent/dev/workswarm-trial/venv/lib/python3.12/site-packages/openjiuwen/core/common/utils/schema_utils.py:460: PydanticDeprecatedSince20: Using extra keyword arguments on `Field` is deprecated and will be removed. Use `json_schema_extra` instead. (Extra keys: 'enum'). Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+  return Field(**field_kwargs)
+                    WARNING  Executing <Task finished        base_events.py:1994
+                             name='Task-393'                                    
+                             coro=<ChildSearch.test_only_add                    
+                             _missing_public_tool() done,                       
+                             defined at                                         
+                             /home/administrator/workspace/a                    
+                             gent/dev/sciencediscovery-plugi                    
+                             n-worktrees/evolve-algorithm/ex                    
+                             tensions/science-discovery/test                    
+                             s/test_child_search.py:34>                         
+                             result=None created at                             
+                             /home/administrator/.local/shar                    
+                             e/uv/python/cpython-3.12.13-lin                    
+                             ux-x86_64-gnu/lib/python3.12/as                    
+                             yncio/runners.py:100> took                         
+                             0.369 seconds                                      
+....                    WARNING  Executing <Task finished        base_events.py:1994
+                             name='Task-413'                                    
+                             coro=<AgentContract.test_confir                    
+                             m_reply_reports_failure_without                    
+                             _invoking_model() done, defined                    
+                             at                                                 
+                             /home/administrator/workspace/a                    
+                             gent/dev/sciencediscovery-plugi                    
+                             n-worktrees/evolve-algorithm/ex                    
+                             tensions/science-discovery/test                    
+                             s/test_ci_evolve.py:164>                           
+                             result=None created at                             
+                             /home/administrator/.local/shar                    
+                             e/uv/python/cpython-3.12.13-lin                    
+                             ux-x86_64-gnu/lib/python3.12/as                    
+                             yncio/runners.py:100> took                         
+                             0.140 seconds                                      
+......................................................................[12/22/26 16:01:11] WARNING  Executing <Task finished        base_events.py:1994
+                             name='Task-713'                                    
+                             coro=<Compression.test_auto()                      
+                             done, defined at                                   
+                             /home/administrator/workspace/a                    
+                             gent/dev/sciencediscovery-plugi                    
+                             n-worktrees/evolve-algorithm/ex                    
+                             tensions/science-discovery/test                    
+                             s/test_evolve93.py:80>                             
+                             result=None created at                             
+                             /home/administrator/.local/shar                    
+                             e/uv/python/cpython-3.12.13-lin                    
+                             ux-x86_64-gnu/lib/python3.12/as                    
+                             yncio/runners.py:100> took                         
+                             0.124 seconds                                      
+..................................................                    INFO     Graph read pending (RuntimeError) extension.py:3943
+                    INFO     Retrying graph read, attempt 1    extension.py:3932
+                    INFO     Graph read pending (RuntimeError) extension.py:3943
+                    INFO     Retrying graph read, attempt 2    extension.py:3932
+                    INFO     Graph read pending (RuntimeError) extension.py:3943
+                    INFO     Retrying graph read, attempt 3    extension.py:3932
+                    INFO     Graph read pending (RuntimeError) extension.py:3943
+..                    INFO     Graph read pending (RuntimeError) extension.py:3943
+..                    INFO     Graph read pending (RuntimeError) extension.py:3943
+                    INFO     Retrying graph read, attempt 1    extension.py:3932
+.                    INFO     Graph read pending (RuntimeError) extension.py:3943
+                    INFO     Graph read pending (RuntimeError) extension.py:3943
+[12/22/26 16:01:12] INFO     Graph read pending (RuntimeError) extension.py:3943
+.                    INFO     SD delivery snapshot unchanged, output_files.py:284
+                             writes=1 receipts=0                                
+.                    INFO     SD delivery snapshot unchanged, output_files.py:284
+                             writes=1 receipts=0                                
+                    INFO     SD delivery snapshot unchanged, output_files.py:284
+                             writes=1 receipts=1                                
+                    INFO     SD delivery snapshot unchanged, output_files.py:284
+                             writes=1 receipts=1                                
+..                    INFO     SD delivery snapshot unchanged, output_files.py:284
+                             writes=1 receipts=0                                
+                    INFO     SD delivery snapshot unchanged, output_files.py:284
+                             writes=1 receipts=1                                
+.                    WARNING  SD delivery snapshot            output_files.py:281
+                             unavailable (ValueError)                           
+                    INFO     SD delivery snapshot unchanged, output_files.py:284
+                             writes=1 receipts=1                                
+........................................................................................................................................................................................................                    WARNING  Executing <Task finished        base_events.py:1994
+                             name='Task-1492'                                   
+                             coro=<Cases.test_integrity()                       
+                             done, defined at                                   
+                             /home/administrator/workspace/a                    
+                             gent/dev/sciencediscovery-plugi                    
+                             n-worktrees/evolve-algorithm/ex                    
+                             tensions/science-discovery/test                    
+                             s/test_runtime99.py:21>                            
+                             result=None created at                             
+                             /home/administrator/.local/shar                    
+                             e/uv/python/cpython-3.12.13-lin                    
+                             ux-x86_64-gnu/lib/python3.12/as                    
+                             yncio/runners.py:100> took                         
+                             0.109 seconds                                      
+........................................................................................E..
+======================================================================
+ERROR: test_numeric (test_workspace.Workspace.test_numeric)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve-algorithm/extensions/science-discovery/tests/test_workspace.py", line 74, in test_numeric
+    result = computation.run("import statistics\nprint(statistics.mean([2,4,9]))")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve-algorithm/extensions/science-discovery/package/plugins/research/computation.py", line 180, in run
+    raise ValueError("运行失败 · " + detail)
+ValueError: 运行失败 · bwrap: execvp /home/administrator/workspace/agent/dev/workswarm-trial/venv/bin/python: No such file or directory
+
+----------------------------------------------------------------------
+Ran 513 tests in 5.893s
+
+FAILED (errors=1)
+exit=1

@@ -2,8 +2,7 @@
   "upstream_commit": "3847d728a",
   "plugin_baseline": "bc1e375 (0.9.244)",
   "counts": {
-    "可直接补齐": 14,
-    "一致": 6,
+    "一致": 20,
     "不适用": 5,
     "等价": 1
   },
@@ -14,10 +13,11 @@
       "description": "ENGINES 字典注册 puct、era、openevolve、stub 四个引擎",
       "source": "services/evolve/src/sciencediscovery_evolve/server.py:ENGINES: dict[str, Engine]",
       "upstream_test": "",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "engines.py:12",
       "note": "load 只硬编码 puct/openevolve，没有注册表，新增算法需改核心",
-      "plan": "c1"
+      "plan": "c1",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "A2",
@@ -25,10 +25,11 @@
       "description": "_ALGORITHMS 白名单为 puct、era、openevolve",
       "source": "services/evolve/src/sciencediscovery_evolve/server.py:_ALGORITHMS = ",
       "upstream_test": "",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "engines.py:12",
       "note": "无算法白名单/注册表；命令与工具各自硬编码两种算法",
-      "plan": "c1"
+      "plan": "c1",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "A3",
@@ -36,10 +37,11 @@
       "description": "保留 era 作为 PUCT 的历史别名，旧 run 仍可读取",
       "source": "services/evolve/src/sciencediscovery_evolve/server.py:\"era\": PuctEngine()",
       "upstream_test": "",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "engines.py:12",
       "note": "无 era 别名，旧值加载失败",
-      "plan": "c1"
+      "plan": "c1",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "A4",
@@ -58,10 +60,11 @@
       "description": "start_run 拒绝白名单外算法：400 unknown_algorithm 且不启动 run",
       "source": "services/evolve/src/sciencediscovery_evolve/server.py:if request.algorithm not in _ALGORITHMS:",
       "upstream_test": "services/evolve/tests/test_server.py::test_an_unknown_algorithm_is_refused",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "engines.py:20",
       "note": "engines.load 抛 ValueError('Unsupported algorithm')；工具/命令/设计不统一拒绝，未知 --algorithm 会被当任务文本",
-      "plan": "c2"
+      "plan": "c2",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "A6",
@@ -80,10 +83,11 @@
       "description": "健康检查返回可用 engine 列表",
       "source": "services/evolve/src/sciencediscovery_evolve/server.py:\"engine\": \",\".join(sorted(ENGINES))",
       "upstream_test": "",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "runtime_server.py:130",
       "note": "engine_status 只按传入算法检查；setup_sd 自检固定两种算法",
-      "plan": "c1"
+      "plan": "c1",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "A8",
@@ -102,10 +106,11 @@
       "description": "EvolveAlgorithm 类型限定为 puct 或 openevolve",
       "source": "packages/schema/src/evolution.ts:export type EvolveAlgorithm = \"puct\" | \"openevolve\"",
       "upstream_test": "",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "agent_tools.py:100",
       "note": "create_evolve_run 参数 schema 硬编码 enum ['puct','openevolve']",
-      "plan": "c2"
+      "plan": "c2",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "B2",
@@ -113,10 +118,11 @@
       "description": "读路径把未知或 era 归一化为 puct",
       "source": "packages/schema/src/evolution.ts:export function evolveAlgorithm(raw: unknown): EvolveAlgorithm",
       "upstream_test": "",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "experiment.py:424",
       "note": "无 era/别名归一化",
-      "plan": "c1"
+      "plan": "c1",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "B3",
@@ -146,10 +152,11 @@
       "description": "/evolve-design 命令解析 --algorithm puct|openevolve 标志",
       "source": "packages/schema/src/evolve-direction.ts:const ALGORITHM_FLAG",
       "upstream_test": "packages/schema/src/evolve-direction.test.ts::evolve command helpers",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "experiment.py:38",
       "note": "命令正则只识别 --algorithm puct|openevolve，未知算法不被识别为标志",
-      "plan": "c2"
+      "plan": "c2",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "C2",
@@ -157,10 +164,11 @@
       "description": "读取与改写命令中的算法标志且不吞掉任务文本",
       "source": "packages/schema/src/evolve-direction.ts:export function withEvolveAlgorithm",
       "upstream_test": "packages/schema/src/evolve-direction.test.ts::evolve command helpers",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "experiment.py:38",
       "note": "命令解析硬编码两种算法并写死 to lower",
-      "plan": "c2"
+      "plan": "c2",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "C3",
@@ -212,10 +220,11 @@
       "description": "创建对话框提供算法选择芯片及说明卡片（label/tags/bullets）",
       "source": "apps/desktop/src/views/evolve/EvolveCreateDialog.tsx:evolve-create-algorithms",
       "upstream_test": "",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "extension.py:386",
       "note": "composer 菜单硬编码 [('puct','PUCT'),('openevolve','OpenEvolve')]；面板只显示当前算法名，无已注册算法说明/参数提示",
-      "plan": "c3"
+      "plan": "c3",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "D3",
@@ -223,10 +232,11 @@
       "description": "设计对话提示每次调用上限随算法与思考设置变化并写出数值",
       "source": "apps/desktop/src/views/evolve/DirectionInput.tsx:maxTokensPerCall: not settable",
       "upstream_test": "",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "extension.py:1643",
       "note": "Evolve 面板只显示算法名和检查点，不展示注册算法说明与单次调用上限",
-      "plan": "c3"
+      "plan": "c3",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "D4",
@@ -245,10 +255,11 @@
       "description": "原版服务端未知算法拒绝用例",
       "source": "services/evolve/tests/test_server.py:def test_an_unknown_algorithm_is_refused",
       "upstream_test": "services/evolve/tests/test_server.py::test_an_unknown_algorithm_is_refused",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "",
       "note": "原版用例作为插件 c2/c4 测试参照；插件需对未知算法明确拒绝且不创建任务",
-      "plan": "c2"
+      "plan": "c2",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "E2",
@@ -267,10 +278,11 @@
       "description": "原版 schema 命令标志读写用例",
       "source": "packages/schema/src/evolve-direction.test.ts:readEvolveAlgorithm",
       "upstream_test": "packages/schema/src/evolve-direction.test.ts::evolve command helpers",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "",
       "note": "原版命令标志读写用例作为插件 c2 命令解析测试参照",
-      "plan": "c2"
+      "plan": "c2",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "E4",
@@ -278,10 +290,11 @@
       "description": "原版 schema 预算上限用例",
       "source": "packages/schema/src/evolve-budget.test.ts:evolvePerCallCeiling",
       "upstream_test": "packages/schema/src/evolve-budget.test.ts::evolvePerCallCeiling",
-      "judgment": "可直接补齐",
+      "judgment": "一致",
       "plugin_location": "",
       "note": "原版预算上限用例作为插件 c1/c3 测试参照",
-      "plan": "c1"
+      "plan": "c1",
+      "judgment_before": "可直接补齐"
     },
     {
       "id": "E5",
@@ -294,5 +307,6 @@
       "note": "桌面命令解析不在插件环境，命令解析由 experiment.command 承接（见 C1）",
       "plan": ""
     }
-  ]
+  ],
+  "after_implementation": true
 }

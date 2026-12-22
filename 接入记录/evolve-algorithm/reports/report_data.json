@@ -1,0 +1,129 @@
+{
+  "title": "Evolve 算法插件 真机验收报告",
+  "date": "2026-12-22",
+  "plugin_version": "0.9.245",
+  "host_version": "WorkSwarm v0.2.11.beta1（独立隔离实例 ws://127.0.0.1:24000/ws；共享宿主未改动）",
+  "os": "Linux (WSL2)",
+  "upstream_commit": "3847d728a",
+  "branch": "feat/evolve-algorithm-parity",
+  "commit": "2d03951（代码 566d267 / 9d01d86 / 7b31140）",
+  "package_sha256": "e0d81f3e4b7525b835b9722b8f75a38807b12fd58818341ce64e7a96d385345e",
+  "summary": "按接入流程完成 Evolve 算法插件阶段 1–9：原版清单 26 项、能力对照 26 项、D1–D3 方案与接口登记；实现统一算法接口与独立模块注册（c1）、任务选择与未知算法拒绝（c2）、面板已注册算法信息与参数提示（c3）。单元测试新增 11 项全过，全量 524 项仅环境基线 test_numeric 1 个错误；真机在隔离 WorkSwarm 0.2.11.beta1 完成面板信息/菜单、未知算法拒绝、OpenEvolve 小预算完整流程、失败卡重试与停止取消验证。",
+  "install": "通过网关 extensions.v2.install 在隔离宿主安装 ScienceDiscovery-0.9.245.zip；extensions.v2.query 确认 science.discovery.brand 与 science.discovery.research 均为 0.9.245 success；扩展运行路径为 /tmp/sd-verify/workswarm-isolated-data/extension_pkgs/science.discovery.native/0.9.245/plugins/research。",
+  "cases": [
+    {
+      "id": "PLG-EVOLVE-ALG-01",
+      "name": "Evolve 算法插件",
+      "result": "通过",
+      "evidence": "单测 tests/test_evolve_algorithms.py 11 项；真机 evolve_algorithm_real.json：面板显示已注册算法说明与 16,000/96,000/128,000 上限、算法菜单存在、未知算法拒绝且不启动、OpenEvolve 经命令选中并完成，job.method=open、winner=1"
+    },
+    {
+      "id": "E2E-EVOLVE-01",
+      "name": "创建 Evolve、Checkpoint 交互与 Diff 对比",
+      "result": "部分通过",
+      "evidence": "evolve_algorithm_real.json 真实小预算流程 4 个检查点确认并完成（候选 1、基线 2.5→优选 0、历史实验 v1 · OpenEvolve）；Diff/修改分支交互由既有单测 test_evolve_interactions/test_evolve93/test_replay_archive 覆盖，本轮真机未单独点开源码 Diff"
+    },
+    {
+      "id": "E2E-EVOLVE-02",
+      "name": "无暂停停止与失败卡重试",
+      "result": "部分通过",
+      "evidence": "evolve_second_real.json：坏评估器触发失败卡「基线试跑失败。评估器没有输出结果…」→修复 evaluate.py→「重试」→确认至 done；慢候选「停止实验」状态 cancelled（步骤 4/4）；停止时保留已评估候选由单测及既有 P0 Evolve 证据覆盖，本轮停止发生在候选计分前（新候选 0/4）"
+    }
+  ],
+  "checkpoints": [
+    {
+      "no": "01",
+      "title": "算法注册表与独立模块自行注册（c1）",
+      "result": "通过",
+      "evidence": "验收日志/c1-算法注册表-改动前.log（失败）、-改动后.log（3 tests OK）、-全量.log（516 tests，仅基线 test_numeric 失败）；tests/test_evolve_algorithms.py",
+      "note": "内置 PUCT/OpenEvolve/era 别名；临时目录模块调用 register() 无需改核心；非法名/重名/别名冲突拒绝"
+    },
+    {
+      "no": "02",
+      "title": "任务选择与未知算法明确拒绝（c2）",
+      "result": "通过",
+      "evidence": "验收日志/c2-任务选择与拒绝-*.log（8 tests OK，全量 521）；evolve_algorithm_real.json unknown 段",
+      "note": "命令/工具/schema/面板/design/runtime_server 均按注册表；未知算法返回「未知算法 nope。可用算法：puct、openevolve。未创建或启动实验。」"
+    },
+    {
+      "no": "03",
+      "title": "面板已注册算法信息和参数提示（c3）",
+      "result": "通过",
+      "evidence": "验收日志/c3-面板算法信息-*.log（11 tests OK，全量 524）；evolve_algorithm_real.json panel_info_texts",
+      "note": "展示 PUCT/OpenEvolve 说明与 16,000/96,000/128,000 tokens 上限及命令提示"
+    },
+    {
+      "no": "04",
+      "title": "真机算法菜单与任务选择",
+      "result": "通过",
+      "evidence": "evolve_algorithm_real.json algorithm_menu_present=true，bar_texts 含 Evolve/PUCT/逐步确认/看板；state_after_menu mode=evolve page=evolve",
+      "note": "Evolve 模式下输入框下方 bar 渲染搜索算法菜单"
+    },
+    {
+      "no": "05",
+      "title": "真机未知算法拒绝",
+      "result": "通过",
+      "evidence": "evolve_algorithm_real.json unknown：chat「未知算法 nope…未创建或启动实验。」；design error 同文，auto=false",
+      "note": "未创建/启动搜索"
+    },
+    {
+      "no": "06",
+      "title": "真机 OpenEvolve 小预算流程完成",
+      "result": "通过",
+      "evidence": "evolve_algorithm_real.json flow：设计 step1 algorithm=openevolve → step2 → step3 → done；flow_final_job method=open winner=1；panel 历史实验 v1 · OpenEvolve",
+      "note": "实验清单本地执行 sdresearch 0.9.245 · 宿主直连"
+    },
+    {
+      "no": "07",
+      "title": "真机失败卡与修复后重试",
+      "result": "通过",
+      "evidence": "evolve_second_real.json failure_retry：坏评估器报基线试跑失败；修复后「重试」从步骤 1 重新确认并完成 done",
+      "note": "失败无假结论，重试保留目标"
+    },
+    {
+      "no": "08",
+      "title": "真机无暂停停止",
+      "result": "通过",
+      "evidence": "evolve_second_real.json stop：停止实验后 status=cancelled、面板「已取消 / 步骤 4/4 / 已取消本次实验。」",
+      "note": "本轮停止时新候选 0/4；已评估候选保留见单测与共享 P0 Evolve 证据"
+    },
+    {
+      "no": "09",
+      "title": "E2E-EVOLVE-01 源码 Diff 真机点选",
+      "result": "已开发，真机未验证",
+      "evidence": "单测 test_evolve_interactions/test_replay_archive；本轮真机未点开「查看源码变更」",
+      "note": "缺验证条件；补点选截图"
+    },
+    {
+      "no": "10",
+      "title": "E2E-EVOLVE-02 停止后保留已评估候选真机观察",
+      "result": "已开发，真机未验证",
+      "evidence": "本轮停止状态 cancelled、新候选 0/4；单测与共享 P0 证据覆盖候选保留",
+      "note": "缺验证条件；待面板出现新候选 1 后再停止复验"
+    }
+  ],
+  "not_passed": [
+    {
+      "id": "E2E-EVOLVE-01",
+      "item": "源码 Diff 打开与修改分支真机点选",
+      "reason": "只缺验证条件：本轮真机流程完成但未点开「查看源码变更」；单测覆盖 Diff/检查点交互",
+      "next": "补点「查看源码变更」并截图，或引用共享 P0 Evolve 验收证据"
+    },
+    {
+      "id": "E2E-EVOLVE-02",
+      "item": "停止后保留已计分候选的真机观察",
+      "reason": "只缺验证条件：本轮停止发生在候选计分前（新候选 0/4），状态已 cancelled；单测与共享 P0 证据覆盖候选保留",
+      "next": "等待面板出现「新候选 1」后再点停止，复验保留数量"
+    }
+  ],
+  "appendix": [
+    "阶段 1 清单：接入记录/evolve-algorithm/design/evolve_algorithm_features.{md,json}（26 项）",
+    "阶段 2 对照：接入记录/evolve-algorithm/design/evolve_algorithm_parity.{md,json}（可直接补齐 14 / 一致 6 / 不适用 5 / 等价 1）",
+    "阶段 3/4：D1_分类定路与开发顺序.md、D2_开发方案.md、D3_依赖WorkSwarm.md（无新增宿主接口）",
+    "提交：566d267 c1 注册表；9d01d86 c2 任务选择与拒绝；7b31140 c3 面板信息；40fb6d3 文档；2d03951 版本 0.9.245",
+    "全量测试：524 项，唯一失败 test_workspace.Workspace.test_numeric（bwrap execvp 宿主 python 环境基线）",
+    "真机证据：reports/真机证据-20261222/evolve_algorithm_real.json、evolve_second_real.json",
+    "依赖宿主：无新增接口；沿用 WebUI 已允许组件与 conversation.panel.right/input.below 槽位"
+  ],
+  "screenshot_note": "本报告采用协议层渲染帧、会话状态 JSON 与测试日志取证，未生成真机截图；无截图原因：本机验收通过网关 WebSocket 与面板渲染帧执行，不依赖图形桌面截图。"
+}
