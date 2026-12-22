@@ -192,6 +192,17 @@ async def export_page(ops, state, token):
                 '<p>只实测基线与优选，不调用模型生成新候选。用 run.json 核对留出集结果。</p>'
             )
     raw = await asyncio.to_thread(evidence.archive, state, token, reproduce=materials)
+    try:
+        from . import export_history
+
+        if getattr(ops, "state", None) is not None and getattr(ops, "session_context", None) is not None:
+            entry = export_history.entry_from_export(
+                state.get("export_token") or token, len(raw), state, materials, ops
+            )
+            await export_history.remember(ops, entry)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning("Export history could not be recorded")
     nodes = sum(
         len((branch.get("research") or {}).get("nodes", []))
         for branch in state["branches"]

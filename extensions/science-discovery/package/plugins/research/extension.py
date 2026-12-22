@@ -1271,7 +1271,11 @@ def view(slot, state, image_url=None, files=None, preview=None):
             elements.append(msg("该文件不可用或宿主不支持预览。"))
         return panel(*elements)
     if page == "versions":
-        export = action("导出研究包", "export_sd", openPanel="reader")
+        export = row(
+            action("导出研究包", "export_sd", openPanel="reader"),
+            action("导出记录", "page_export_history", type="text"),
+            wrap=True,
+        )
         enabled = state.get("automaticReviewEnabled") is True
         control = row(action("关闭自动审查" if enabled else "开启自动审查",
                              "quick_disable" if enabled else "quick_enable", type="text"),
@@ -1637,6 +1641,40 @@ def view(slot, state, image_url=None, files=None, preview=None):
             tabs,
             column(*details),
         )
+    if page == "export_history":
+        from . import export_history
+
+        rows = state.get("_export_history_rows") or []
+        all_rows = state.get("_export_history_all") or []
+        projects = state.get("_export_history_projects") or []
+        project = state.get("export_filter") or "all"
+        choices = [("all", "全部项目"), *[(item, item) for item in projects]]
+        filters = row(
+            menu("export_filter", "项目筛选", choices,
+                 text("全部项目" if project == "all" else str(project), strong=True)),
+            entry("export_search", "搜索文件名或会话标题，回车搜索"),
+            wrap=True,
+        )
+        items = [
+            section("导出记录", action("返回成果", "page_versions", type="text")),
+            filters,
+            muted(f"共 {len(all_rows)} 条 · 当前显示 {len(rows)} 条"),
+        ]
+        if not rows:
+            items.append(msg("还没有导出记录。" if not all_rows else "没有匹配的导出记录。"))
+        for item in rows:
+            meta = " · ".join(filter(None, (
+                export_history.format_bytes(item.get("bytes")),
+                export_history.saved_at(item.get("savedAt", "")),
+                item.get("sessionTitle") or "",
+            )))
+            items.append(card(row(
+                icon("file-text"),
+                column(text(item["filename"], strong=True), muted(meta), gap="sm"),
+                action("移除记录", "export_history_remove_" + item["id"], type="text"),
+                wrap=True,
+            )))
+        return panel(column(*items, gap="md"))
     if page == "evolve":
         d = state.get("design")
         if not d or not d["step"]:
@@ -3506,9 +3544,16 @@ def update(state, key, value):
         "page_evolve",
         "page_versions",
         "page_preview",
+        "page_export_history",
         "tools",
     ):
         state["page"] = key.removeprefix("page_")
+    elif key == "export_search" and isinstance(value, str):
+        state["export_query"] = value.strip()[:100]
+        state["page"] = "export_history"
+    elif key == "export_filter" and isinstance(value, str) and 0 < len(value) <= 128:
+        state["export_filter"] = value
+        state["page"] = "export_history"
     elif key in ("edit_rename", "edit_seed", "edit_note", "create", "cancel"):
         state["editing"] = "fork" if key == "create" else key.removeprefix("edit_")
     elif key in ("refresh", "expand"):
@@ -3991,6 +4036,13 @@ class Research:
             self.graph_checks.pop(sid, None)
         await self.render_targets(ops, [(PANEL, "notebook")])
 
+    async def export_history_control(self, ops, key):
+        from . import export_history
+
+        identifier = key[len("export_history_remove_"):]
+        await export_history.remove(ops, identifier)
+        await self.render_targets(ops, [(PANEL, "notebook")])
+
     async def render(self, event, ops, next_handler):
         req = event.event_input
         if req.target.slot_id not in SLOTS:
@@ -4013,6 +4065,15 @@ class Research:
                 controls = composer_controls(dict(mode="tree", idea_live=dict(token=token)))
                 return await next_handler(Event(event.event_type, replace(req, root=controls)))
         state = unpack(await recovery.get(ops, STATE))
+        if (req.target.slot_id == PANEL and state.get("page") in ("versions", "export_history")):
+            from . import export_history
+
+            rows = await export_history.load(ops)
+            state["_export_history_all"] = rows
+            state["_export_history_projects"] = export_history.projects(rows)
+            state["_export_history_rows"] = export_history.visible(
+                rows, state.get("export_query", ""), state.get("export_filter", "all")
+            )
         if (req.target.slot_id == PANEL and req.target.instance_key != "reader"
                 and state.get("picker") == "carry"):
             msg = await continuity.perform(ops, state, "list")
@@ -4731,6 +4792,15 @@ class Research:
             target = event.event_input.target
             if target.slot_id == PANEL and target.instance_key == "notebook":
                 await self.graph_control(ops, key)
+            return receipt
+        if key.startswith("export_history_remove_"):
+            target = event.event_input.target
+            state = unpack(await recovery.get(ops, STATE))
+            if (sid and target.slot_id == PANEL
+                    and target.instance_key in ("", "notebook")
+                    and target.session_id == sid[1]
+                    and state.get("page") == "export_history"):
+                await self.export_history_control(ops, key)
             return receipt
         if key == "sd_numerical":
             target = event.event_input.target
