@@ -378,7 +378,7 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
     async def test_native_cards(self):
         await tools.register(self.ops)
         cards = [v.args[0].card for v in self.ops.tool.register.await_args_list]
-        self.assertEqual(len(cards), 12)
+        self.assertEqual(len(cards), 15)
         self.assertIn("declare_artifact", {c.name for c in cards})
         self.assertIn("get_report_sources", {c.name for c in cards})
         self.assertEqual({c.name for c in cards}, tools.NAMES)

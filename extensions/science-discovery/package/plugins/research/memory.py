@@ -11,7 +11,8 @@ from .report_refs import cited
 
 def snapshot(state):
     """Expose graph inputs to the local MCP without draft code or model credentials."""
-    data = {k: state[k] for k in ("branches", "versions", "memory_center") if k in state}
+    data = {k: state[k] for k in ("branches", "versions", "memory_center",
+                                  "memory_evidence", "memory_claims") if k in state}
     d = state.get("design") or {}
     if d.get("step") and d.get("objective") and d.get("status") != "done":
         data["design"] = {k: d[k] for k in ("id", "ix", "status", "algorithm", "objective")
@@ -300,6 +301,37 @@ def project(state):
             source = nodes.get(f"h{d['tree']}-{d['node']}")
             if source:
                 link(source, draft, "关联实验")
+    for item in state.get("memory_evidence", []) or []:
+        if not isinstance(item, dict) or item.get("deleted") or not item.get("id"):
+            continue
+        detail = " · ".join(filter(None, (
+            item.get("source_label"), item.get("locator"),
+        )))
+        node = add(item["id"], "证据", str(item.get("text") or "")[:120], detail)
+        if item.get("source_kind") == "source_file":
+            for version in state.get("versions", []):
+                if (isinstance(version, dict)
+                        and version.get("upload_id") == item.get("source_id")
+                        and "v" + str(version.get("id")) in nodes):
+                    link(nodes["v" + str(version["id"])], node, "提取自")
+                    break
+    for item in state.get("memory_claims", []) or []:
+        if not isinstance(item, dict) or item.get("deleted") or not item.get("id"):
+            continue
+        claim = add(item["id"], "主张", str(item.get("text") or "")[:160],
+                    "模型声明 · " + str(item.get("claim_type") or "claim"))
+        if item.get("report_version") is not None:
+            report_key = "v" + str(item["report_version"])
+            if report_key in nodes:
+                link(claim, nodes[report_key], "出自")
+        for cite in (item.get("cites") or {}).values():
+            if not isinstance(cite, dict):
+                continue
+            target = cite.get("id")
+            if isinstance(target, str) and target.startswith("version-"):
+                target = "v" + target.split("-", 1)[1]
+            if target in nodes and target != item["id"]:
+                link(nodes[target], claim, "支持")
     return dict(
         nodes=[n.props for n in nodes.values()],
         edges=[

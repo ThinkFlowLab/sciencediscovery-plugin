@@ -6222,6 +6222,13 @@ class Research:
                         last_reply=data["request_id"],
                         reply_version=state["versions"][-1]["id"],
                     )
+                try:
+                    from . import science_memory
+                    science_memory.attach_report(
+                        state, data.get("request_id"), state["versions"][-1]
+                    )
+                except Exception:
+                    pass
             await recovery.put(ops, STATE, state, expected_version=snap.version)
             if (
                 data

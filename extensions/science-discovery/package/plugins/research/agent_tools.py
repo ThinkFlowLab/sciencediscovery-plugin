@@ -39,14 +39,43 @@ SPECS = {
         {"query": string(512)}, ["query"],
     ),
     "declare_claim": (
-        "Buffer a claim about a text attachment for the next report in this turn. "
-        "Map sourcefile1 etc. to file_id from query_graph. Put [sourcefile1] in the Markdown body "
-        "and declare_artifact last. Only non-PDF uploaded text file citations are supported.",
+        "Record a cited assertion and link it to supporting Evidence/Artifact/SourceFile nodes. "
+        "At least one citation alias is required: cites_evidence_aliases map evidenceN to an evidence_id "
+        "returned by declare_evidence; cites_artifact_aliases map artifactN to a version id (version-N or result-N); "
+        "cites_source_file_aliases map sourcefileN to a file_id from query_graph. Put the same [alias] token in the "
+        "report body. Returns chip_map. For sourcefile aliases call declare_artifact last.",
         {"content": string(2000), "claim_type": string(), "confidence": string(), "locator": string(512),
          "cites_source_file_aliases": {"type": "object", "additionalProperties": string()},
-         "cites_evidence_aliases": {"type": "object", "maxProperties": 0},
-         "cites_artifact_aliases": {"type": "object", "maxProperties": 0}},
-        ["content", "cites_source_file_aliases"],
+         "cites_evidence_aliases": {"type": "object", "additionalProperties": string()},
+         "cites_artifact_aliases": {"type": "object", "additionalProperties": string()},
+         "cites_dbrecord_aliases": {"type": "object", "additionalProperties": string()}},
+        ["content"],
+    ),
+    "declare_evidence": (
+        "Record a piece of Evidence extracted from a Paper or uploaded SourceFile already in this session. "
+        "Provide content and exactly one source: source_paper_link for a Paper in this session, or source_file_id "
+        "for an uploaded file (get it from query_graph). Returns {status:'ok', evidence_id}. Use that evidence_id "
+        "in declare_claim's cites_evidence_aliases and write [evidenceN] in the report body.",
+        {"content": string(2000), "source_paper_link": string(512),
+         "source_file_id": string(512), "locator": string(512),
+         "evidence_type": string(64)},
+        ["content"],
+    ),
+    "trace_provenance": (
+        "Trace the provenance chain from a claim, evidence or artifact version node up to its ResearchGoal "
+        "(or another target label). Returns {startNode, chain, broken, truncated, reason}. broken=false means "
+        "the node is traceable to its origin; broken=true means the chain is severed.",
+        {"node_id": string(160),
+         "target_label": {"type": "string", "enum": ["ResearchGoal", "Artifact", "Task"]},
+         "max_hops": {"type": "integer", "minimum": 1, "maximum": 32}},
+        ["node_id"],
+    ),
+    "delete_memory": (
+        "Delete one declared memory node (evidence or claim) from this session. Historical report versions "
+        "stay readable; the deleted node is hidden from graph search and provenance.",
+        {"node_type": {"type": "string", "enum": ["evidence", "claim"]},
+         "node_id": string(160)},
+        ["node_type", "node_id"],
     ),
     "run_shell": (
         "Run a foreground command on the session-bound SD Runner, or native WorkSwarm bash if unbound. "
@@ -655,7 +684,8 @@ async def invoke(host, ops, name, args):
         return await session_lookup(ops, name, args)
     if name == "run_shell":
         return await run_shell(host, ops, turn, args)
-    if name in ("query_graph", "declare_claim"):
+    if name in ("query_graph", "declare_claim", "declare_evidence",
+                "trace_provenance", "delete_memory"):
         from . import source_claims
 
         return await source_claims.invoke(host, ops, turn, name, args)

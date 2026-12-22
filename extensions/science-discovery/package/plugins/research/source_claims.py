@@ -30,6 +30,8 @@ def lookup(state, files, query):
         hits.append(dict(id=key, label="SourceFile", extra=dict(file_id=key, filename=Path(path).name)))
     for item in memory.project(memory.snapshot(state))["nodes"]:
         hits.append(dict(id=item["key"], label=item["kind"], extra=dict(title=item["title"][:240])))
+    from . import science_memory
+    hits.extend(science_memory.lookup_hits(state, query))
     def rank(hit):
         title = " ".join(hit["extra"].values()).casefold()
         return sum(term in title for term in terms)
@@ -54,14 +56,33 @@ async def invoke(host, ops, turn, name, args):
     if pref.exists and pref.value.get("disabled"):
         return dict(error="graph_disabled")
     state = unpack(await recovery.get(ops, STATE))
-    files = await uploads(ops)
-    if not active():
-        return dict(error="inactive_tool_context")
+    files = {}
     scope = (sid, request, state["active"])
+    from . import science_memory
+    if name == "declare_evidence":
+        files = await uploads(ops) if args.get("source_file_id") else {}
+        if not active():
+            return dict(error="inactive_tool_context")
+        return await science_memory.declare_evidence_tool(ops, turn, args, files)
+    if name == "trace_provenance":
+        state = unpack(await recovery.get(ops, STATE))
+        if not active():
+            return dict(error="inactive_tool_context")
+        return science_memory.trace_graph(
+            state, args.get("node_id"), args.get("target_label", "ResearchGoal"),
+            args.get("max_hops", 24))
+    if name == "delete_memory":
+        result = await science_memory.delete_tool(ops, args)
+        if not active():
+            return dict(error="inactive_tool_context")
+        return result
     if name == "query_graph":
         query = args.get("query")
         if not isinstance(query, str) or not query.strip() or len(query) > 512:
             return dict(error="invalid_query")
+        files = await uploads(ops)
+        if not active():
+            return dict(error="inactive_tool_context")
         result = lookup(state, files, query)
         seen = turn.setdefault("graph_uploads", {})
         for hit in result["hits"]:
@@ -70,12 +91,32 @@ async def invoke(host, ops, turn, name, args):
         return result
 
     text = args.get("content")
-    refs = args.get("cites_source_file_aliases")
-    if (not isinstance(text, str) or not text.strip() or len(text) > 2000 or continuity.forbidden(text)
-            or not isinstance(refs, dict) or not 1 <= len(refs) <= 3
-            or any(args.get(k) for k in ("cites_evidence_aliases", "cites_artifact_aliases",
-                                         "cites_db_record_aliases", "artifact_id"))):
+    refs = args.get("cites_source_file_aliases") or {}
+    evidence_refs = args.get("cites_evidence_aliases") or {}
+    artifact_refs = args.get("cites_artifact_aliases") or {}
+    if args.get("cites_dbrecord_aliases") or args.get("cites_db_record_aliases"):
+        return dict(error="unsupported_citation_kind", message="当前插件不支持数据库记录引用。")
+    if (not isinstance(text, str) or not text.strip() or len(text) > 2000
+            or continuity.forbidden(text) or not isinstance(refs, dict)
+            or not isinstance(evidence_refs, dict) or not isinstance(artifact_refs, dict)
+            or args.get("artifact_id")):
         return dict(error="expected_text_file_claim")
+    memory_result = None
+    if evidence_refs or artifact_refs:
+        memory_result = await science_memory.declare_claim_tool(ops, turn, args)
+        if not active():
+            return dict(error="inactive_tool_context")
+        if "error" in memory_result:
+            return memory_result
+    if not refs:
+        if memory_result is None:
+            return dict(error="claim_needs_citation", message="主张至少需要引用一个来源。")
+        return memory_result
+    if not 1 <= len(refs) <= 3:
+        return dict(error="source_limit")
+    files = await uploads(ops)
+    if not active():
+        return dict(error="inactive_tool_context")
     pending = turn.get("file_claims") or dict(scope=scope, files={}, claims=[])
     if pending["scope"] != scope or len(pending["claims"]) >= 50:
         return dict(error="claim_scope_or_limit")
@@ -117,8 +158,12 @@ async def invoke(host, ops, turn, name, args):
         pending["claims"].append(claim)
     pending["files"] = snapshots
     turn["file_claims"] = pending
-    return dict(status="pending_artifact", claim_id="claim-" + str(pending["claims"].index(claim)+1),
-                aliases=list(refs), message="Call declare_artifact last to commit the file citations.")
+    result = dict(status="pending_artifact", claim_id="claim-" + str(pending["claims"].index(claim)+1),
+                  aliases=list(refs), message="Call declare_artifact last to commit the file citations.")
+    if memory_result is not None:
+        result["claim_id"] = memory_result.get("claim_id", result["claim_id"])
+        result["chip_map"] = memory_result.get("chip_map", {})
+    return result
 
 
 def attach(state, turn, sid, body):
