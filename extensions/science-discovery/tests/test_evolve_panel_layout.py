@@ -8,7 +8,8 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from package.plugins.research import experiment, extension as ui
+from jiuwenswarm.extensions_v2.webui.schema import validate_root
+from package.plugins.research import diagram, experiment, extension as ui
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = json.loads(
@@ -52,6 +53,12 @@ class EvolvePanelLayout(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(item["slot"], ui.PANEL)
         self.assertEqual(item["instanceKey"], "evolve")
         self.assertEqual(item["renderer"], {"kind": "webui-tree"})
+        card = next(
+            i for i in MANIFEST["ui"]["items"] if i["id"] == "evolveTask"
+        )
+        self.assertEqual(card["slot"], ui.ABOVE)
+        self.assertEqual(card["instanceKey"], "evolveTask")
+        self.assertEqual(card["renderer"], {"kind": "webui-tree"})
 
     def test_standalone_panel_has_own_title_and_no_notebook_navigation(self):
         root = ui.view(ui.PANEL, self.state, standalone=True)
@@ -109,17 +116,34 @@ class EvolvePanelLayout(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await ready(""), ["notebook", "evolve"])
         plugin.open_reader.assert_awaited_once()
 
+    async def test_ready_renders_task_card_above_composer(self):
+        plugin = ui.Research()
+        ops = NS(ui=NS(render=AsyncMock()))
+        event = NS(event_input=NS(
+            target=NS(
+                session_id="layout",
+                slot_id=ui.ABOVE,
+                package_id=ui.PKG,
+                instance_key="evolveTask",
+            )
+        ))
+        await plugin.ready(event, ops, AsyncMock(return_value=NS(status="ok")))
+        target = ops.ui.render.await_args.args[0].target
+        self.assertEqual((target.slot_id, target.instance_key), (ui.ABOVE, "evolveTask"))
+
     def test_task_card_survives_exit_and_opens_evolve_panel(self):
         self.state["mode"] = "off"
-        bar = ui.view(ui.BAR, self.state)
-        text = str(bar)
+        above = ui.view(ui.ABOVE, self.state)
+        self.assertTrue(validate_root(above).ok)
+        text = str(above)
         self.assertIn("程序演进实验", text)
         self.assertIn("改写摘要并保持原意", text)
         self.assertIn("等待确认", text)
         self.assertIn("ed_board", text)
-        board = buttons(bar)["ed_board"]
+        board = buttons(above)["ed_board"]
         self.assertEqual(board.props.get("openPanel"), "evolve")
         self.assertNotIn("ed_yes_", text)
+        self.assertNotIn("程序演进实验", str(ui.view(ui.BAR, self.state)))
 
     def test_evolve_entry_actions_open_dedicated_panel(self):
         start = ui.notebook_start()
@@ -138,17 +162,51 @@ class EvolvePanelLayout(unittest.IsolatedAsyncioTestCase):
         reply = ui.reply_main(self.state, "reply")
         self.assertEqual(buttons(reply)["go_evolve"].props.get("openPanel"), "evolve")
 
+    def test_evolve_panel_has_sd_overview_chart_tree_and_budget(self):
+        self.design.update(
+            step=4, status="done", kind="program", metric="mae",
+            direction="minimize", rounds=2, version=1,
+            job=dict(
+                id="job", method="puct", winner=1, calls=2,
+                test=[2.0, 1.0], model="test",
+                nodes=[
+                    dict(index=0, score=0.4, parent=None, label="baseline.py"),
+                    dict(index=1, score=0.8, parent=0, label="candidate.py"),
+                ],
+            ),
+        )
+        chart = diagram.evolve_chart_svg(self.design)
+        tree = diagram.evolve_tree_svg(self.design)
+        self.assertIn("<svg", chart)
+        self.assertIn("基线", chart)
+        self.assertIn("<svg", tree)
+        self.assertIn("候选 #1", tree)
+        self.assertEqual(diagram.evolve_chart_svg(dict(kind="program")), "")
+        self.assertEqual(diagram.evolve_tree_svg(dict(kind="program")), "")
+        root = ui.view(
+            ui.PANEL, self.state, standalone=True,
+            chart_url="/chart.svg", tree_url="/tree.svg",
+        )
+        self.assertTrue(validate_root(root).ok)
+        text = str(root)
+        for label in ("最佳分数", "有效候选", "代数", "算法", "Token",
+                      "最佳分数曲线", "搜索树", "预算", "/chart.svg", "/tree.svg"):
+            self.assertIn(label, text)
+        self.assertIn("0.8", text)
+        self.assertIn("2/2", text)
+
     def test_task_card_shows_history_without_active_design(self):
         self.state.pop("design")
         self.state["experiments"] = [
             dict(id="job", objective="历史压缩实验", method="puct", nodes=[], version=2)
         ]
         state = dict(self.state, mode="off")
-        bar = ui.composer_controls(state)
-        text = str(bar)
+        above = ui.view(ui.ABOVE, state)
+        text = str(above)
         self.assertIn("历史实验", text)
         self.assertIn("历史压缩实验", text)
-        self.assertEqual(buttons(bar)["ed_board"].props.get("openPanel"), "evolve")
+        self.assertEqual(buttons(above)["ed_board"].props.get("openPanel"), "evolve")
+        self.assertFalse(ui.composer_controls(state).children)
 
 
 if __name__ == "__main__":

@@ -26,9 +26,10 @@ from jiuwenswarm.extensions_v2.webui.models import (
 
 PKG = "science.discovery.research"
 BAR = "conversation.input.below"
+ABOVE = "conversation.input.above"
 PANEL = "conversation.panel.right"
 AFTER = "conversation.session.content.after"
-SLOTS = {BAR: "mode", PANEL: "notebook", AFTER: "reply"}
+SLOTS = {ABOVE: "evolveTask", BAR: "mode", PANEL: "notebook", AFTER: "reply"}
 STATE = StateRef(PKG, "research", scope="session")
 MODES = {
     "off": ("普通会话", ""),
@@ -397,13 +398,7 @@ def evolve_task_card(state):
 
 
 def composer_controls(state):
-    controls = _composer_controls(state)
-    task = evolve_task_card(state)
-    if task is None:
-        return controls
-    if not getattr(controls, "children", None):
-        return column(task, gap="sm")
-    return column(task, controls, gap="sm")
+    return _composer_controls(state)
 
 
 def _composer_controls(state):
@@ -675,6 +670,104 @@ def experiment_history_row(job):
         *([muted(tie)] if tie else []),
         muted(goal if len(goal) <= 96 else goal[:96].rstrip() + "…"), gap="sm",
     )
+
+
+
+
+def evolve_score_text(value):
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+        return "—"
+    text = f"{value:.3g}"
+    if text == "1" and value != 1:
+        return str(value)
+    if text == "-0" and value != 0:
+        return str(value)
+    return text
+
+
+def evolve_nodes(job, design):
+    raw = job.get("nodes") or design.get("progress") or []
+    return [x for x in raw if isinstance(x, dict) and type(x.get("index")) is int]
+
+
+def evolve_depths(nodes):
+    by_index = {x["index"]: x for x in nodes}
+    depths = {}
+
+    def depth(index, seen=()):
+        if index in depths:
+            return depths[index]
+        if index in seen:
+            return 0
+        parent = by_index[index].get("parent")
+        value = 0 if parent not in by_index or parent == index else depth(parent, (*seen, index)) + 1
+        depths[index] = value
+        return value
+
+    for node in nodes:
+        depth(node["index"])
+    return depths
+
+
+def evolve_overview(d, job):
+    nodes = evolve_nodes(job, d)
+    scored = [x for x in nodes if isinstance(x.get("score"), (int, float))
+              and not isinstance(x.get("score"), bool) and math.isfinite(x["score"])]
+    best = max((x["score"] for x in scored), default=None)
+    best_text = evolve_score_text(best)
+    delta = None
+    ordered = sorted(scored, key=lambda x: x["index"])
+    baseline = next((x["score"] for x in ordered if x["index"] == 0), None)
+    if baseline is not None:
+        previous = baseline
+        best_so_far = baseline
+        for row in ordered:
+            if row["index"] == 0 or row["score"] <= best_so_far:
+                continue
+            previous, best_so_far = best_so_far, row["score"]
+        if best_so_far != baseline and previous not in (None, 0):
+            delta = f"{(best_so_far - previous) / abs(previous):+.1%}"
+    valid = sum(1 for x in nodes if x.get("score") is not None)
+    total = len(nodes)
+    depths = evolve_depths(nodes)
+    generations = max(depths.values(), default=0)
+    tokens = job.get("modelTokens")
+    if tokens is None:
+        tokens = d.get("modelTokens")
+    token_text = f"{tokens:,}" if isinstance(tokens, int) and not isinstance(tokens, bool) else "—"
+    return [
+        ("最佳分数", best_text + (f" {delta}" if delta else "")),
+        ("有效候选", f"{valid}/{total}" if total else "—"),
+        ("代数", str(generations)),
+        ("算法", experiment.algorithm(d)),
+        ("Token", token_text),
+    ]
+
+
+def evolve_budget(d, job):
+    nodes = evolve_nodes(job, d)
+    count = sum(1 for x in nodes if x["index"] != 0)
+    rounds = d.get("rounds")
+    tokens = job.get("modelTokens")
+    if tokens is None:
+        tokens = d.get("modelTokens")
+    try:
+        limits = experiment.programs.budget(d)
+        max_tokens = limits.get("maxTokens")
+        max_seconds = limits.get("timeoutSeconds")
+    except Exception:
+        max_tokens = max_seconds = None
+    token_value = (
+        f"{tokens:,} / {max_tokens:,}" if isinstance(tokens, int) and isinstance(max_tokens, int)
+        else f"{tokens:,}" if isinstance(tokens, int)
+        else "—"
+    )
+    rows = [
+        ("Token", token_value),
+        ("扩展", f"{count} / {rounds}" if rounds else str(count)),
+        ("代数", str(max(evolve_depths(nodes).values(), default=0))),
+    ]
+    return rows
 
 
 def experiment_heading(d):
@@ -964,13 +1057,17 @@ def version_changes(state, base, selected):
     return result
 
 
-def view(slot, state, image_url=None, files=None, preview=None, standalone=False):
+def view(slot, state, image_url=None, files=None, preview=None, standalone=False,
+         chart_url=None, tree_url=None):
     mode = state["mode"]
     active = mode != "off"
     branches = state["branches"]
     ix = state["active"]
     branch = branches[ix]
     notes = branch["notes"]
+    if slot == ABOVE:
+        task = evolve_task_card(state)
+        return task if task is not None else row()
     if slot == BAR:
         controls = composer_controls(state)
         link = state.get("preview_link")
@@ -1787,10 +1884,28 @@ def view(slot, state, image_url=None, files=None, preview=None, standalone=False
             count = sum(x["index"] != 0 for x in nodes)
             summary = comparison(d, job)
             blocks = [
-                section("实验进展", row(tag(experiment.algorithm(d), "default"),
-                                    tag("已中断" if interrupted else status_name or experiment.STATUS[status], color))),
-                experiment_heading(d),
+                column(
+                    section("实验进展", muted("程序演进实验")),
+                    experiment_heading(d),
+                    row(tag("算法 · " + experiment.algorithm(d), "default"),
+                        tag("已中断" if interrupted else status_name or experiment.STATUS[status], color),
+                        wrap=True, gap="sm"),
+                    gap="sm",
+                ),
+                card(metrics(*evolve_overview(d, job))),
             ]
+            if chart_url:
+                blocks.append(card(column(
+                    section("最佳分数曲线", muted(f"{count} 个新候选")),
+                    Node("Image", {
+                        "src": chart_url,
+                        "width": "100%",
+                        "height": 220,
+                        "preview": True,
+                        "alt": "最佳分数曲线",
+                    }),
+                    gap="sm",
+                )))
             if job.get("stop") == "budget_exhausted":
                 blocks.append(row(tag("未发布" if skipped else "预算不足", "warning"),
                                   muted(f"模型请求 {job['calls']} / {d['rounds']} · 已完成复算"),
@@ -1907,10 +2022,28 @@ def view(slot, state, image_url=None, files=None, preview=None, standalone=False
                         extra.append(muted(f"另有 {len(notes)-4} 份源码未通过导入检查"))
                     if repeats:
                         extra.append(muted(f"{len(repeats)} 次正文重复，忽略文件开头的说明。评分保留。"))
-                blocks.append(card(column(
-                    section(title, muted(caption)), *extra,
-                    *rows, gap="sm",
-                )))
+                node_side = column(*rows, gap="sm", flex=1) if rows else column(
+                    muted("暂无候选"), flex=1
+                )
+                tree_side = (
+                    Node("Image", {
+                        "src": tree_url,
+                        "width": "46%",
+                        "height": 300,
+                        "preview": True,
+                        "alt": "搜索树",
+                    })
+                    if tree_url else None
+                )
+                blocks.append(card(
+                    section("搜索树", muted(f"{title} · {caption}")),
+                    *extra,
+                    row(
+                        node_side,
+                        *([tree_side] if tree_side is not None else []),
+                        align="start", gap="md", wrap=True,
+                    ),
+                ))
             if job:
                 source = (
                     f"{job.get('model', '未知模型')} · {job['calls']} 次模型调用"
@@ -1919,6 +2052,14 @@ def view(slot, state, image_url=None, files=None, preview=None, standalone=False
                 if job.get("runtimeVersion"):
                     source += " · " + runtime_client.runtime_label(job)
                 blocks.append(muted(source))
+            blocks.append(card(column(
+                section("预算"),
+                *[
+                    row(muted(label), text(value), justify="between", wrap=True, gap="sm")
+                    for label, value in evolve_budget(d, job)
+                ],
+                gap="sm",
+            )))
         dropped = 0
         dropped_reasons = []
         if d:
@@ -4422,6 +4563,8 @@ class Research:
             )
         else:
             body = None
+        chart_url = tree_url = None
+        visual_assets = []
         if req.target.slot_id == PANEL and body is None:
             evolve_panel = req.target.instance_key == "evolve"
             page = "evolve" if evolve_panel else state.get("page", "tree")
@@ -4434,6 +4577,50 @@ class Research:
                 if state.get("file") and not structures.supported(state["file"]):
                     preview = await ops.session.read_file(path=state["file"])
             run = state["branches"][state["active"]].get("run", {})
+            if page == "evolve" and isinstance(state.get("design"), dict):
+                for suffix, builder in (
+                    ("evolve-chart", diagram.evolve_chart_svg),
+                    ("evolve-tree", diagram.evolve_tree_svg),
+                ):
+                    try:
+                        drawing = builder(state["design"])
+                    except Exception:
+                        logging.getLogger(__name__).exception(
+                            "SD Evolve drawing unavailable"
+                        )
+                        continue
+                    if not drawing:
+                        continue
+                    asset_key = (
+                        ops.session_context.metadata.get("user_id", ""),
+                        req.target.key + ":" + suffix,
+                    )
+                    old_asset = self.drawings.get(asset_key)
+                    digest = lab.digest(drawing)
+                    asset_url = asset_fresh = None
+                    if old_asset and old_asset[0] == digest:
+                        asset_url = old_asset[1]
+                    else:
+                        try:
+                            asset_url, asset_fresh = await diagram.publish(
+                                ops, drawing, suffix + ".svg"
+                            )
+                        except (OSError, ValueError, PermissionError, RuntimeError):
+                            logging.getLogger(__name__).exception(
+                                "SD Evolve drawing unavailable"
+                            )
+                            continue
+                    visual_assets.append(dict(
+                        key=asset_key,
+                        fingerprint=digest,
+                        url=asset_url,
+                        fresh=asset_fresh,
+                        old=old_asset,
+                    ))
+                    if suffix == "evolve-chart":
+                        chart_url = asset_url
+                    else:
+                        tree_url = asset_url
             if page == "tree":
                 key = (ops.session_context.metadata.get("user_id", ""), req.target.key)
                 old = self.drawings.get(key)
@@ -4471,21 +4658,40 @@ class Research:
                     files,
                     preview,
                     standalone=evolve_panel,
+                    chart_url=chart_url,
+                    tree_url=tree_url,
                 ),
             )
             result = await next_handler(Event(event.event_type, req))
-            if fresh and result.status == "delivered":
-                self.drawings[key] = (fingerprint, url, fresh)
-                fresh = None
-                if old:
-                    await ops.ui.release_resources(old[2])
+            if result.status == "delivered":
+                if fresh:
+                    self.drawings[key] = (fingerprint, url, fresh)
+                    fresh = None
+                    if old:
+                        await ops.ui.release_resources(old[2])
+                for asset in visual_assets:
+                    if asset["fresh"]:
+                        self.drawings[asset["key"]] = (
+                            asset["fingerprint"], asset["url"], asset["fresh"]
+                        )
+                        asset["fresh"] = None
+                        if asset["old"]:
+                            await ops.ui.release_resources(asset["old"][2])
             return result
         finally:
             if fresh:
                 await ops.ui.release_resources(fresh)
+            for asset in visual_assets:
+                if asset["fresh"]:
+                    await ops.ui.release_resources(asset["fresh"])
 
     async def repaint(self, ops, d):
-        targets = [(BAR, "mode"), (PANEL, "notebook"), (PANEL, "evolve")]
+        targets = [
+            (ABOVE, "evolveTask"),
+            (BAR, "mode"),
+            (PANEL, "notebook"),
+            (PANEL, "evolve"),
+        ]
         if d.get("request"):
             targets.append((AFTER, d["request"]))
         await self.render_targets(ops, targets)

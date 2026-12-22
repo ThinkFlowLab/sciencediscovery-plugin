@@ -72,7 +72,8 @@ class StudyProgress(unittest.IsolatedAsyncioTestCase):
             await plugin.run_study(ops, s, "once")
 
         execute.assert_not_awaited()
-        full = [(ui.BAR, "mode"), (ui.PANEL, "notebook"), (ui.PANEL, "evolve"), (ui.AFTER, "message")]
+        full = [(ui.ABOVE, "evolveTask"), (ui.BAR, "mode"), (ui.PANEL, "notebook"),
+                (ui.PANEL, "evolve"), (ui.AFTER, "message")]
         self.assertEqual(renders, [full, [(ui.PANEL, "notebook")], full])
         self.assertNotIn("idea_live", snapshot.value)
         self.assertIn("已暂停", snapshot.value["chat_note"])
