@@ -5235,6 +5235,22 @@ class Research:
                     state["export_version"] = state.get("version") or state["versions"][-1]["id"]
                 state["reader"] = "@export"
                 state["export_token"] = uuid.uuid4().hex
+                try:
+                    from . import evidence, export_history
+
+                    token = state["export_token"]
+                    selected = next((v for v in state.get("versions", [])
+                                     if v.get("id") == state.get("export_version")), None)
+                    materials = (evidence.reproduction(state, selected)
+                                 if key == "export_reproduction" and selected else None)
+                    raw = evidence.archive(state, token, reproduce=materials)
+                    entry = export_history.entry_from_export(
+                        token, len(raw), state, materials, ops)
+                    await export_history.remember(ops, entry)
+                except Exception as exc:
+                    logging.getLogger(__name__).warning(
+                        "Export history could not be recorded (%s)",
+                        type(exc).__name__)
             if key == "open_local":
                 state["reader"] = "@local"
             if key == "read_file":

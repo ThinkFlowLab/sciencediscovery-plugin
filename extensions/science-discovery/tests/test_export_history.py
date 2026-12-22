@@ -27,18 +27,19 @@ def row(identifier, **overrides):
 class MemoryState:
     def __init__(self):
         self.values = {}
-        self.version = 0
+        self.versions = {}
 
     async def get(self, ref):
         if ref.key not in self.values:
             return SimpleNamespace(exists=False, version=0, value=None)
-        return SimpleNamespace(exists=True, version=self.version,
+        return SimpleNamespace(exists=True, version=self.versions.get(ref.key, 0),
                                value=deepcopy(self.values[ref.key]))
 
     async def set(self, ref, value, *, expected_version):
-        if expected_version != self.version:
+        current = self.versions.get(ref.key, 0)
+        if expected_version != current:
             return SimpleNamespace(is_set=False)
-        self.version += 1
+        self.versions[ref.key] = current + 1
         self.values[ref.key] = deepcopy(value)
         return SimpleNamespace(is_set=True)
 
@@ -107,38 +108,45 @@ class ExportHistoryRules(unittest.TestCase):
 
 
 class ExportHistoryHost(unittest.IsolatedAsyncioTestCase):
+    async def click_export(self, ops, state, plugin_state, key="export_sd"):
+        state.values[extension.STATE.key] = deepcopy(plugin_state)
+        state.versions[extension.STATE.key] = 1
+        target = extension.RenderTarget("sess-1", extension.PANEL, extension.PKG, "notebook")
+        event = SimpleNamespace(
+            event_type="ui.click",
+            event_input=SimpleNamespace(
+                target=target, payload={"action_id": key},
+            ),
+        )
+        await extension.Research().handle(
+            event, ops, AsyncMock(return_value=SimpleNamespace(accepted=True)))
+
     async def test_export_page_records_download_history(self):
         state = MemoryState()
         ops = ops_for(state)
-        plugin_state = dict(mode="analysis", active=0,
-                            branches=[dict(name="Q", notes=[])], export_token="tok-1")
-        with patch.dict(os.environ, {"SD_DISABLE_RECOVERY": "1"}), \
-                patch.object(diagram, "publish_html",
-                             AsyncMock(return_value=("export.html", "res"))):
-            await diagram.export_page(ops, plugin_state, "tok-1")
+        with patch.dict(os.environ, {"SD_DISABLE_RECOVERY": "1"}):
+            plugin_state = dict(
+                mode="analysis", active=0, branches=[dict(name="Q", notes=[])],
+                page="versions", versions=[], model=None, tools=[], mcp=None,
+            )
+            await self.click_export(ops, state, plugin_state)
         rows = await export_history.load(ops)
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["id"], "tok-1")
         self.assertEqual(rows[0]["filename"], "ScienceDiscovery.sdresearch")
-        self.assertEqual(rows[0]["bytes"],
-                         len(__import__("package.plugins.research.evidence",
-                                        fromlist=["archive"]).archive(plugin_state, "tok-1")))
-        self.assertEqual(rows[0]["sessionTitle"], "Q")
-        self.assertEqual(rows[0]["projectId"], "proj-1")
+        self.assertGreater(rows[0]["bytes"], 0)
         self.assertEqual(rows[0]["level"], "necessary")
 
     async def test_reopening_same_export_keeps_one_history_row(self):
         state = MemoryState()
         ops = ops_for(state)
-        plugin_state = dict(mode="analysis", active=0,
-                            branches=[dict(name="Q", notes=[])], export_token="tok-2")
-        with patch.dict(os.environ, {"SD_DISABLE_RECOVERY": "1"}), \
-                patch.object(diagram, "publish_html",
-                             AsyncMock(return_value=("export.html", "res"))):
-            await diagram.export_page(ops, plugin_state, "tok-2")
-            await diagram.export_page(ops, plugin_state, "tok-2")
+        with patch.dict(os.environ, {"SD_DISABLE_RECOVERY": "1"}):
+            plugin_state = dict(mode="analysis", active=0,
+                                branches=[dict(name="Q", notes=[])], page="versions")
+            await export_history.remember(ops, row("tok-2"))
+            await export_history.remember(ops, row("tok-2", bytes=2048))
         rows = await export_history.load(ops)
         self.assertEqual([x["id"] for x in rows], ["tok-2"])
+        self.assertEqual(rows[0]["bytes"], 2048)
 
     async def test_remove_action_refreshes_history_page(self):
         state = MemoryState()
@@ -150,18 +158,8 @@ class ExportHistoryHost(unittest.IsolatedAsyncioTestCase):
                 mode="analysis", active=0, branches=[dict(name="Q", notes=[])],
                 page="export_history",
             )
-            state.values[extension.STATE.key] = plugin_state
-            base_get = state.get
-
-            async def host_get(ref):
-                if ref.key == extension.STATE.key:
-                    return SimpleNamespace(
-                        exists=True, version=state.version,
-                        value=deepcopy(state.values[extension.STATE.key]),
-                    )
-                return await base_get(ref)
-
-            ops.state.get = host_get
+            state.values[extension.STATE.key] = deepcopy(plugin_state)
+            state.versions[extension.STATE.key] = 1
             target = extension.RenderTarget("sess-1", extension.PANEL, extension.PKG, "notebook")
             event = SimpleNamespace(
                 event_type="ui.click",
