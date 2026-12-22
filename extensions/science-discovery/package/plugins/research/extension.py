@@ -7,7 +7,7 @@ import threading
 
 from . import prompt_sd, runtime_client, artifacts, agent_tools, output_files
 from . import lab, diagram, setup_sd, structures, assist, composer
-from . import recovery, quick_review, sd_runner, reviewer
+from . import recovery, quick_review, sd_runner, reviewer, review_queue
 import asyncio, uuid, logging, time, math
 import json
 import re
@@ -1273,9 +1273,14 @@ def view(slot, state, image_url=None, files=None, preview=None):
     if page == "versions":
         export = action("导出研究包", "export_sd", openPanel="reader")
         enabled = state.get("automaticReviewEnabled") is True
+        auto_level = state.get("automaticReviewLevel") or "quick"
         control = row(action("关闭自动审查" if enabled else "开启自动审查",
                              "quick_disable" if enabled else "quick_enable", type="text"),
-                      muted("本会话 · 快速 · 登记 Markdown 后约 1 分钟检查引用"), wrap=True)
+                      *([menu("automatic_level", "自动审查级别",
+                              [("quick", "快速（60 秒静默）"), ("deep", "深度（120 秒静默，冷却 5 分钟）")],
+                              text("快速" if auto_level == "quick" else "深度", strong=True))]
+                        if enabled else []),
+                      muted("本会话 · 登记报告后按静默窗口自动审查 · 手动任务优先"), wrap=True)
         if not versions:
             return panel(
                 section("成果版本", export),
@@ -3663,6 +3668,9 @@ def update(state, key, value):
             state["page"] = key[3:]
             if key in ("go_evolve", "go_papers"):
                 state["active"] = v["branch"]
+    elif key == "automatic_level" and value in ("quick", "deep"):
+        state["automaticReviewLevel"] = value
+        state["page"] = "versions"
     elif key in (
         "page_tree",
         "page_papers",
@@ -4012,6 +4020,8 @@ class Research:
         self.reviewer_jobs = {}
         self.reviewer_busy = set()
         self.reviewer_stops = {}
+        self.review_draining = set()
+        self.review_queue_running = set()
 
     def register(self, registrar):
         for slot in SLOTS:
@@ -4469,7 +4479,7 @@ class Research:
             except Exception:
                 logging.getLogger(__name__).debug("Research frame unavailable: %s", slot)
 
-    async def commit_reviewer(self, ops, job_id, result):
+    async def commit_reviewer(self, ops, job_id, result, track=True):
         """Attach a Reviewer result without overwriting a newer state write."""
         for _ in range(4):
             snap = await recovery.get(ops, STATE)
@@ -4478,6 +4488,16 @@ class Research:
                 fresh, result.get("versionId"), result.get("sha"), job_id, result
             ):
                 return False
+            if (track and result.get("status") in ("completed", "failed", "cancelled")):
+                version = reviewer.find_version(
+                    fresh, result.get("versionId"), str(result.get("sha") or "")[:16]
+                )
+                if version:
+                    review_queue.record_manual_review(
+                        fresh, version, result.get("level") or "quick",
+                        result.get("id"), status=result.get("status"),
+                        error=result.get("error") or None, now=result.get("finishedAt"),
+                    )
             try:
                 await recovery.put(ops, STATE, fresh, expected_version=snap.version)
                 return True
@@ -4485,7 +4505,109 @@ class Research:
                 continue
         return False
 
-    async def run_reviewer(self, ops, state, version, level, target):
+    def admit_review_tasks(self, state, versions, request_id):
+        """Persist automatic Reviewer queue tasks for report versions."""
+        if state.get("automaticReviewEnabled") is not True:
+            return 0
+        level = state.get("automaticReviewLevel")
+        if level not in ("quick", "deep"):
+            level = "quick"
+        now = time.time()
+        admitted = 0
+        for version in versions:
+            if not review_queue.report_candidate(version):
+                continue
+            if not isinstance(version.get("sha"), str):
+                continue
+            try:
+                review_queue.admit_automatic(
+                    state, version, source_run=request_id, level=level, now=now)
+                admitted += 1
+            except ValueError:
+                continue
+        return admitted
+
+    async def finish_review_task(self, ops, task_id, status, result_id, error):
+        for _ in range(4):
+            snap = await recovery.get(ops, STATE)
+            fresh = unpack(snap)
+            review_queue.finish_task(
+                fresh, task_id, status, resultId=result_id, error=error)
+            try:
+                await recovery.put(ops, STATE, fresh, expected_version=snap.version)
+                return True
+            except RuntimeError:
+                continue
+        return False
+
+    async def drain_reviews(self, ops):
+        """Run due durable Reviewer tasks (manual priority; automatic quiet/cooldown)."""
+        sid = self.sid(ops)
+        if not sid or sid in self.review_draining:
+            return 0
+        self.review_draining.add(sid)
+        ran = 0
+        try:
+            while True:
+                snap = await recovery.get(ops, STATE)
+                state = unpack(snap)
+                now = time.time()
+                recovered = False
+                for task in review_queue.tasks(state):
+                    if (isinstance(task, dict) and task.get("status") == "running"
+                            and task.get("id") not in self.review_queue_running):
+                        task.update(status="queued", updatedAt=now,
+                                    error="服务已重启，审查任务已重新排队。")
+                        recovered = True
+                if recovered:
+                    await recovery.put(ops, STATE, state, expected_version=snap.version)
+                    continue
+                task = review_queue.pick_next(state, now=now)
+                if not task:
+                    break
+                review_queue.refresh_targets(state, task)
+                if task.get("status") == "superseded":
+                    await recovery.put(ops, STATE, state, expected_version=snap.version)
+                    continue
+                review_queue.start_task(state, task["id"], now=now)
+                try:
+                    await recovery.put(ops, STATE, state, expected_version=snap.version)
+                except RuntimeError:
+                    continue
+                self.review_queue_running.add(task["id"])
+                status, result_id, error = "completed", None, None
+                try:
+                    for target in list(task.get("versions") or []):
+                        fresh = unpack(await recovery.get(ops, STATE))
+                        version = reviewer.find_version(
+                            fresh, target["versionId"], target["sha"][:16])
+                        if not version or reviewer.validate(version):
+                            status = "skipped"
+                            continue
+                        await self.run_reviewer(
+                            ops, fresh, version, task["reviewLevel"],
+                            RenderTarget(sid[1], PANEL, PKG, "notebook"), track=False)
+                        after = unpack(await recovery.get(ops, STATE))
+                        checked = reviewer.find_version(
+                            after, target["versionId"], target["sha"][:16])
+                        outcome = (checked or {}).get("reviewer") or {}
+                        result_id = outcome.get("id") or result_id
+                        if outcome.get("status") == "failed":
+                            status, error = "failed", outcome.get("error")
+                        elif outcome.get("status") == "cancelled":
+                            status, error = "cancelled", outcome.get("error")
+                        elif outcome.get("status") != "completed" and status == "completed":
+                            status = "failed"
+                    await self.finish_review_task(
+                        ops, task["id"], status, result_id, error)
+                    ran += 1
+                finally:
+                    self.review_queue_running.discard(task["id"])
+            return ran
+        finally:
+            self.review_draining.discard(sid)
+
+    async def run_reviewer(self, ops, state, version, level, target, *, track=True):
         sid = self.sid(ops)
         busy_key = (sid, version["id"], version["sha"])
         if busy_key in self.reviewer_busy:
@@ -4500,7 +4622,7 @@ class Research:
                 model_name = await assist.session_model(ops)
             except Exception as exc:
                 job = reviewer.failed_job(version, level, reviewer.error_text(exc))
-                await self.commit_reviewer(ops, None, job)
+                await self.commit_reviewer(ops, None, job, track=track)
                 await self.render_targets(ops, targets)
                 return True
             snap = await recovery.get(ops, STATE)
@@ -4565,7 +4687,7 @@ class Research:
                     if not pending.done():
                         pending.cancel()
                 await asyncio.gather(model_task, stop_task, return_exceptions=True)
-            await self.commit_reviewer(ops, job_id, result)
+            await self.commit_reviewer(ops, job_id, result, track=track)
             await self.render_targets(ops, targets)
             return True
         finally:
@@ -5044,6 +5166,8 @@ class Research:
                 if (target.slot_id == PANEL and target.instance_key == "notebook"
                         and sid and target.session_id == sid[1] and state.get("page") == "versions"):
                     state["automaticReviewEnabled"] = key == "quick_enable"
+                    if key == "quick_enable" and state.get("automaticReviewLevel") not in ("quick", "deep"):
+                        state["automaticReviewLevel"] = "quick"
                     await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                     await self.render_targets(ops, [(PANEL, "notebook")])
                 return receipt
@@ -5670,6 +5794,10 @@ class Research:
 
     async def start(self, event, ops, next_handler):
         output = await next_handler(event)
+        try:
+            await self.drain_reviews(ops)
+        except Exception:
+            logging.getLogger(__name__).debug("Reviewer queue drain skipped")
         sid = self.sid(ops)
         if sid:
             req, when = self.requests.pop(sid, (None, 0))
@@ -6290,7 +6418,8 @@ class Research:
                             version["reply_request"] = display
                     remembered = await output_files.remember(ops, st, display, paths)
                     audits = quick_review.admit(st, declared, data)
-                    if remembered or saved or audits or (declared and display != req):
+                    admitted = self.admit_review_tasks(st, declared, data.get("request_id"))
+                    if remembered or saved or audits or admitted or (declared and display != req):
                         await recovery.put(ops, STATE, st, expected_version=snap.version)
                         for version in audits:
                             quick_review.schedule(ops, STATE, st, version)
@@ -6546,6 +6675,8 @@ class Research:
                         last_reply=data["request_id"],
                         reply_version=state["versions"][-1]["id"],
                     )
+                self.admit_review_tasks(
+                    state, [state["versions"][-1]], data.get("request_id"))
             await recovery.put(ops, STATE, state, expected_version=snap.version)
             if (
                 data

@@ -46,19 +46,46 @@ def admit(state, declared, turn):
     return jobs
 
 
+def scholarly_citations(text):
+    """Offline recognizable citation identifiers (DOI/PMID/PMCID/author-year)."""
+    found = []
+    for match in re.finditer(r"""(?i)(?<![\w/])(10\.\d{4,9}/[^\s\]\[()<>"']+)""", text):
+        value = match.group(1).rstrip(".,;:")
+        if value not in found:
+            found.append("doi:" + value)
+    for match in re.finditer(r"""(?i)\bPMID[:：]?\s*(\d{4,9})\b""", text):
+        value = "pmid:" + match.group(1)
+        if value not in found:
+            found.append(value)
+    for match in re.finditer(r"""\b(PMC\d{4,10})\b""", text, re.I):
+        value = "pmcid:" + match.group(1).lower()
+        if value not in found:
+            found.append(value)
+    for match in re.finditer(
+            r"""\(([A-Z][A-Za-z'\-]+)(?:\s+et\s+al\.?)?,\s*((?:19|20)\d{2})\)""", text):
+        value = "author-year:" + match.group(1).lower() + " " + match.group(2)
+        if value not in found:
+            found.append(value)
+    return found
+
+
 def check(task, filename, body, resolved):
     """Inspect frozen bytes only. Never open links, execute content or infer factual accuracy."""
     if lab.digest(body) != task["artifactContentHash"]:
         raise ValueError("snapshot changed")
     plain = re.sub(r"(?ms)^(?:```|~~~).*?^(?:```|~~~).*?$|`[^`\n]+`", "", body)
     aliases = set(re.findall(r"(?<![!\\])\[((?:sourcefile|artifact|evidence|dbrecord)\d+)\](?![\[(])", plain))
-    citations = set(re.findall(r"(?<![!\\])\[(\d+)\](?![\[(])", plain))
     definitions = set(re.findall(r"(?m)^\s*\[(\d+)\](?:\s+|:\s*)\S", plain))
+    without_definitions = re.sub(r"(?m)^\s*\[\d+\](?:\s+|:\s*)\S.*$", "", plain)
+    citations = set(re.findall(r"(?<![!\\])\[(\d+)\](?![\[(])", without_definitions))
     findings = []
     if aliases - resolved:
         findings.append("有引用缺少可回读的成果或来源快照。")
     if citations - definitions:
         findings.append("有编号引用未找到对应的参考文献条目。")
+    if definitions - citations:
+        findings.append("有参考文献条目但正文没有引用标记。")
+    scholarly = scholarly_citations(plain)
     if re.search(r"\d+(?:\.\d+)?\s*(?:%|％)", plain) and not aliases & resolved:
         findings.append("百分比未关联可追溯的证据，请核对数据来源。")
     checks = ["snapshot"]
@@ -66,6 +93,8 @@ def check(task, filename, body, resolved):
         checks.append("evidence_links")
     if citations:
         checks.append("citation")
+    if scholarly:
+        checks.append("citation_identity")
     decision = "REVISE_AND_RETRY" if findings else "ACCEPT_AND_PROCEED" if len(checks) > 1 else "SKIPPED"
     finished = time.time()
     review = dict(id=uuid.uuid4().hex, taskId=task["id"], toolCallId=task["toolCallId"],
