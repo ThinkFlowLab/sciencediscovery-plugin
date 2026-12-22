@@ -862,7 +862,7 @@ def version_changes(state, base, selected):
     return result
 
 
-def view(slot, state, image_url=None, files=None, preview=None):
+def view(slot, state, image_url=None, files=None, preview=None, results=None):
     mode = state["mode"]
     active = mode != "off"
     branches = state["branches"]
@@ -1276,6 +1276,19 @@ def view(slot, state, image_url=None, files=None, preview=None):
         control = row(action("关闭自动审查" if enabled else "开启自动审查",
                              "quick_disable" if enabled else "quick_enable", type="text"),
                       muted("本会话 · 快速 · 登记 Markdown 后约 1 分钟检查引用"), wrap=True)
+        queue = quick_review.list_jobs(state, results)
+        queue_card = None
+        if queue:
+            lines = []
+            for j in queue:
+                pending = j["status"] in ("queued", "paused")
+                lines.append(row(
+                    text(f"{Path(j['file']).name or '未命名'} · {j['label']}"),
+                    muted("到期 " + time.strftime("%H:%M:%S", time.localtime(j["dueAt"]))),
+                    *([action("取消检查", "audit_cancel_" + str(j["versionId"]), type="text")] if pending else []),
+                    wrap=True,
+                ))
+            queue_card = card(section("检查队列", tag(str(len(queue)))), *lines)
         if not versions:
             return panel(
                 section("成果版本", export),
@@ -1618,6 +1631,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
         return panel(
             section(f"成果版本　已保存 {len(versions)} / {lab.VERSION_LIMIT}", export),
             control,
+            *([queue_card] if queue_card else []),
             card(
                 row(icon("file-text"), picker, wrap=True),
                 *([muted("附测试复算会读取并附上冻结的测试源码、基线和优选代码。请先核对分享权限。"
@@ -4039,7 +4053,7 @@ class Research:
             if (check and check[0] == pref.version and
                     check[1] == lab.digest(json.dumps(memory.snapshot(state), sort_keys=True))):
                 state["_graph_result"] = check[2]
-        url = files = preview = fresh = None
+        url = files = preview = fresh = results = None
         if req.target.instance_key == "reader":
             key = (ops.session_context.metadata.get("user_id", ""), req.target.key)
             old = self.drawings.get(key)
@@ -4234,6 +4248,8 @@ class Research:
             body = None
         if req.target.slot_id == PANEL and body is None:
             page = state.get("page", "tree")
+            if page == "versions":
+                results = quick_review.stored(ops, STATE, state)
             if page == "tools" and state.get("picker") != "carry":
                 state = dict(state, _expert_status=await setup_sd.current_experts())
             if page == "preview":
@@ -4270,7 +4286,7 @@ class Research:
                         )
         try:
             req = replace(
-                req, root=body or view(req.target.slot_id, state, url, files, preview)
+                req, root=body or view(req.target.slot_id, state, url, files, preview, results)
             )
             result = await next_handler(Event(event.event_type, req))
             if fresh and result.status == "delivered":
