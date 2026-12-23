@@ -540,12 +540,12 @@ def current(v, live=False, state=None):
             or result.get("sha") != v.get("sha")
             or not isinstance(v.get("text"), str)
             or lab.digest(v["text"]) != v.get("sha")):
-        return {**result, "status": "stale"}
+        return {**result, "status": "stale", "stale": True}
     if live and result.get("status") == "running":
         return result
     newer = stale_since(state, v) if state is not None else None
     if newer is not None:
-        return {**result, "status": "stale", "staleSinceVersionId": newer}
+        return {**result, "status": "stale", "stale": True, "staleSinceVersionId": newer}
     if result.get("status") == "running" and not live:
         return {**result, "status": "interrupted"}
     return result
