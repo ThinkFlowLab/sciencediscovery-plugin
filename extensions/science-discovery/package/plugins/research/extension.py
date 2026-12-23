@@ -3991,6 +3991,13 @@ class Research:
             self.graph_checks.pop(sid, None)
         await self.render_targets(ops, [(PANEL, "notebook")])
 
+    async def release_old(self, ops, key, old, result):
+        # An old drawing is replaced only after its successor was delivered.
+        if old and result.status == "delivered" and self.drawings.get(key) is old:
+            self.drawings.pop(key)
+            await ops.ui.release_resources(old[2])
+        return result
+
     async def render(self, event, ops, next_handler):
         req = event.event_input
         if req.target.slot_id not in SLOTS:
@@ -4056,7 +4063,7 @@ class Research:
                 elif Path(ref).suffix.lower() in output_files.DOCS:
                     ref = {"output": ref}
             if ref == {"unavailable": True}:
-                return await next_handler(
+                result = await next_handler(
                     Event(event.event_type, replace(req, root=Node(
                         "Panel", {"title": "SD 阅读器", "icon": "file-text"},
                         (text("当前工作区无法确认这份文件。"),
@@ -4064,6 +4071,7 @@ class Research:
                          action("选择本地文件", "open_local", openPanel="reader")),
                     )))
                 )
+                return await self.release_old(ops, key, old, result)
             if isinstance(ref, dict) and (ref.get("output") or ref.get("structure")):
                 if ref.get("structure"):
                     file = await structures.read(ops, state)
@@ -4071,7 +4079,7 @@ class Research:
                 else:
                     file, reason = await output_files.resolve(ops, ref["output"])
                 if not file or not file.get("content"):
-                    return await next_handler(
+                    result = await next_handler(
                         Event(
                             event.event_type,
                             replace(
@@ -4092,6 +4100,7 @@ class Research:
                             ),
                         )
                     )
+                    return await self.release_old(ops, key, old, result)
             elif isinstance(ref, dict) and ref.get("source"):
                 file = saved_source(state, ref)
                 if file and file["name"].endswith(".py"):
@@ -4112,10 +4121,7 @@ class Research:
                                padding="md"),
                     ))
                     result = await next_handler(Event(event.event_type, replace(req, root=body)))
-                    if old and result.status == "delivered" and self.drawings.get(key) is old:
-                        self.drawings.pop(key)
-                        await ops.ui.release_resources(old[2])
-                    return result
+                    return await self.release_old(ops, key, old, result)
                 try:
                     graph = await runtime_client.one(
                         "memory_graph",
@@ -4132,9 +4138,10 @@ class Research:
                     file = dict(name="memory", content=memory.presentation(state, graph))
                 except Exception as exc:
                     body = self.graph_unavailable(state, exc)
-                    return await next_handler(
+                    result = await next_handler(
                         Event(event.event_type, replace(req, root=body))
                     )
+                    return await self.release_old(ops, key, old, result)
             elif ref == "@local":
                 file = {"name": "", "content": ""}
             elif ref == "@experiment":
@@ -4206,9 +4213,10 @@ class Research:
             if not ref:
                 pref = await recovery.get(ops, graph_setting(ops))
                 body = reader_start(state, pref.exists and pref.value.get("disabled"))
-                return await next_handler(
+                result = await next_handler(
                     Event(event.event_type, replace(req, root=body))
                 )
+                return await self.release_old(ops, key, old, result)
             fingerprint = lab.digest(file["name"] + "\n" + file["content"])
             if file.get("experimentSource"):
                 fingerprint = lab.digest("experiment:" + fingerprint)
