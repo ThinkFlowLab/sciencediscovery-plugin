@@ -207,6 +207,20 @@ class PackageTests(unittest.TestCase):
         j["files"]["project.json"] = j["files"].pop("会话实验草案")
         self.assertIsNone(evidence.reproduction(self.state, v))
 
+    def test_producer_version_follows_manifest(self):
+        manifest = json.loads(
+            (Path(__file__).resolve().parents[1] / "package/plugins/research/manifest.json")
+            .read_text(encoding="utf-8")
+        )["package"]["version"]
+        raw = evidence.archive(self.state, "producer")
+        with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+            producer = json.load(archive.extractfile("manifest.json"))["producer"]
+        self.assertEqual(producer["version"], manifest)
+        self.assertEqual(producer["pluginVersion"], manifest)
+        self.assertEqual(producer["product"], "ScienceDiscovery")
+        self.assertEqual(producer["plugin"], "science.discovery.native")
+        self.assertEqual(evidence.PACKAGE_VERSION, manifest)
+
 
 class ProjectPackage(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
