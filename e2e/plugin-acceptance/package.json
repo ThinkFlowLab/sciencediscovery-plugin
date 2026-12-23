@@ -1,0 +1,18 @@
+{
+  "name": "sciencediscovery-plugin-acceptance-e2e",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test:list": "playwright test --list",
+    "test": "playwright test --project=real",
+    "test:partial": "playwright test --project=partial",
+    "test:restricted": "playwright test --project=restricted",
+    "test:all": "playwright test --project=real --project=partial --project=restricted",
+    "test:blocked": "playwright test --grep @blocked_by"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.1",
+    "@types/node": "^22.0.0"
+  }
+}
