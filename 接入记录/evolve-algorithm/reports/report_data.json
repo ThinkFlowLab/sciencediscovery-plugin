@@ -112,5 +112,37 @@
     "真机证据：reports/真机证据-20261222/evolve_algorithm_real.json、evolve_second_real.json",
     "依赖宿主：无新增接口；沿用 WebUI 已允许组件与 conversation.panel.right/input.below 槽位"
   ],
-  "screenshot_note": "本报告采用协议层渲染帧、会话状态 JSON 与测试日志取证，未生成真机截图；无截图原因：本机验收通过网关 WebSocket 与面板渲染帧执行，不依赖图形桌面截图。"
+  "screenshot_note": "验证截图已生成并保存到 接入记录/<特性>/验收截图/20261222-真机验证/；HTML 报告已内嵌图片，可单独打开。界面会话/设置截图来自隔离宿主真实 WebUI（Chromium），阅读器/回放截图来自打包 ZIP 内置页面离线 Chromium 检查。",
+  "screenshots": [
+    {
+      "no": "01",
+      "title": "OpenEvolve 流程与检查点（真实 WebUI 会话）",
+      "file": "../验收截图/20261222-真机验证/01-OpenEvolve流程与检查点.png",
+      "note": "真实会话 web_1a29db7088b_909bfaac37cd：检查点 1-3 与最终测试分片结果，底部可见 Evolve 模式与历史实验入口"
+    },
+    {
+      "no": "02",
+      "title": "未知算法拒绝（真实 WebUI 会话）",
+      "file": "../验收截图/20261222-真机验证/02-未知算法拒绝.png",
+      "note": "/evolve-design --algorithm nope 返回「未知算法 nope。可用算法：puct、openevolve。未创建或启动实验。」"
+    },
+    {
+      "no": "03",
+      "title": "失败卡重试与完成（真实 WebUI 会话）",
+      "file": "../验收截图/20261222-真机验证/03-失败卡重试与完成.png",
+      "note": "坏评估器失败提示→修复后「重试」→确认检查点 1-3 到 done"
+    },
+    {
+      "no": "04",
+      "title": "停止后取消（真实 WebUI 会话）",
+      "file": "../验收截图/20261222-真机验证/04-停止后取消.png",
+      "note": "慢候选会话发送「停止实验」；面板状态 cancelled 与已计分候选保留见 evolve_supplement_real.json"
+    },
+    {
+      "no": "05",
+      "title": "真实回放源码 Diff（Chromium 打开真实回放 iframe）",
+      "file": "../验收截图/20261222-真机验证/05-真实回放源码Diff.png",
+      "note": "候选 #1 的父节点 #0 与源码 Diff：− return series[-1] / + return 2 * series[-1] - series[-2]"
+    }
+  ]
 }

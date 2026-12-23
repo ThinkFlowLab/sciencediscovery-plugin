@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Build a self-contained acceptance report HTML from report_data.json."""
-import html, json
+"""Build a self-contained acceptance report HTML from report_data.json with embedded screenshots."""
+import base64, html, json, mimetypes
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -16,6 +16,18 @@ non_pass = len(DATA["checkpoints"]) - stats["通过"]
 assert non_pass == len(DATA.get("not_passed", [])), (non_pass, len(DATA.get("not_passed", [])))
 
 def esc(v): return html.escape(str(v))
+
+def img_tag(rel):
+    p = (HERE / rel).resolve()
+    mime = mimetypes.guess_type(str(p))[0] or "image/png"
+    data = base64.b64encode(p.read_bytes()).decode("ascii")
+    return f'<img src="data:{mime};base64,{data}" alt="{esc(rel)}" style="max-width:100%;border:1px solid #ccd6e0;border-radius:6px" />'
+
+shots = []
+for s in DATA.get("screenshots", []):
+    p = (HERE / s["file"]).resolve()
+    assert p.is_file(), p
+    shots.append(f'<div style="margin:1rem 0"><h4>{esc(s.get("no",""))} {esc(s.get("title",""))}</h4>{img_tag(s["file"])}<p class="meta">{esc(s.get("note",""))}</p></div>')
 
 rows = "\n".join(
     f"<tr><td>{esc(c['id'])}</td><td>{esc(c['name'])}</td><td>{esc(c['result'])}</td><td>{esc(c['evidence'])}</td></tr>"
@@ -43,6 +55,8 @@ html_doc = f"""<!doctype html>
 <h2>第 2 章 功能验收</h2>
 <table><thead><tr><th>序号</th><th>检查点</th><th>结果</th><th>证据</th><th>说明</th></tr></thead><tbody>
 {cp_rows}</tbody></table>
+<h3>验证截图</h3>
+{''.join(shots) if shots else '<p>无截图</p>'}
 <h2>第 3 章 尚未通过</h2>
 <table><thead><tr><th>编号</th><th>功能/项</th><th>原因与类别</th><th>下一步</th></tr></thead><tbody>
 {gap_rows}</tbody></table>
@@ -50,4 +64,4 @@ html_doc = f"""<!doctype html>
 <p>{esc(DATA.get('screenshot_note',''))}</p>
 </body></html>"""
 (HERE / "交付报告.html").write_text(html_doc, encoding="utf-8")
-print("wrote", HERE / "交付报告.html", "checkpoints", len(DATA["checkpoints"]), "cases", len(DATA["cases"]))
+print("wrote", HERE / "交付报告.html", "checkpoints", len(DATA["checkpoints"]), "cases", len(DATA["cases"]), "shots", len(DATA.get("screenshots", [])))
