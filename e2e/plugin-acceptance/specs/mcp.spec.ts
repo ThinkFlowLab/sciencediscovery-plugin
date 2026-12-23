@@ -71,15 +71,29 @@ test.describe(
   "E2E-MCP / WEB-01 MCP 文献与数据源",
   { tag: BASE_TAGS },
   () => {
-    test("E2E-MCP-01 手动配置 STDIO MCP 并调用返回服务端 nonce", async ({ gw }) => {
+    test("E2E-MCP-01 手动配置 STDIO MCP 并调用返回服务端 nonce", async ({ gw, page }) => {
       const name = uniqueName("e2e-mcp-01");
+      const wrapper = path.join(os.tmpdir(), `${name}.sh`);
+      fs.writeFileSync(
+        wrapper,
+        `#!/bin/sh\nexec ${JSON.stringify(WS_PYTHON)} -I ${JSON.stringify(MOCK_MCP_SCRIPT)}\n`,
+        { mode: 0o755 },
+      );
       try {
-        await test.step("register + connect custom STDIO MCP", async () => {
-          await registerAndConnect(gw, name);
+        await test.step("手动表单创建并连接 STDIO MCP", async () => {
+          await openConnectorCreateForm(page);
+          await page.locator('[data-testid="connector-market-register-mcp-name"]').fill(name);
+          await page
+            .locator('[data-testid="connector-market-register-mcp-command"]')
+            .fill(wrapper);
+          await page.getByText("确定", { exact: true }).first().click();
+          await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+          await expect
+            .poll(async () => (await gw.request("mcp.show", { name })).item.connection_state)
+            .toBe("connected");
         });
         await test.step("tools discovered and get_nonce returns server nonce", async () => {
           const show = await gw.request("mcp.show", { name });
-          expect(show.item.connection_state).toBe("connected");
           expect(show.item.tools.map((t: any) => t.name)).toContain("get_nonce");
           const call = await gw.request("mcp_app.call_tool", {
             server: name,
@@ -90,6 +104,7 @@ test.describe(
         });
       } finally {
         await deleteCustomQuietly(gw, name);
+        fs.rmSync(wrapper, { force: true });
       }
     });
 
