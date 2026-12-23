@@ -11,6 +11,9 @@ import tarfile
 PACKAGE_VERSION = json.loads(
     Path(__file__).with_name("manifest.json").read_text(encoding="utf-8")
 )["package"]["version"]
+# Same bounds as the original research package reader.
+MAX_METADATA_BYTES = 64 * 1024 * 1024
+MAX_ENTRIES = 100_000
 
 
 def encode(data):
@@ -494,6 +497,12 @@ def archive(state, token, *, reproduce=None):
         runEvents=[],
     )
     files["records.json"] = encode(dict(sessions=[session], artifacts=artifacts))
+    records = files["records.json"]
+    if len(records) > MAX_METADATA_BYTES:
+        raise ValueError(
+            f"A research package cannot carry records.json larger than "
+            f"{MAX_METADATA_BYTES} bytes (this selection would be {len(records)} bytes)"
+        )
     omissions = [
         "不含会话原文、外部项目文件、运行环境和完整执行轨迹。截断的版本只包含保存的片段。"
     ]
@@ -537,11 +546,14 @@ def archive(state, token, *, reproduce=None):
         inventory=inventory,
         omissions=omissions,
     )
+    entries = {"manifest.json": encode(manifest), **files}
+    if len(entries) > MAX_ENTRIES:
+        raise ValueError("Research package exceeds the entry limit")
     buf = BytesIO()
     with tarfile.open(
         fileobj=buf, mode="w:gz", format=tarfile.USTAR_FORMAT, compresslevel=5
     ) as tar:
-        for path, data in {"manifest.json": encode(manifest), **files}.items():
+        for path, data in entries.items():
             entry = tarfile.TarInfo(path)
             entry.size = len(data)
             tar.addfile(entry, BytesIO(data))

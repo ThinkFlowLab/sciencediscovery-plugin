@@ -221,6 +221,24 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(producer["plugin"], "science.discovery.native")
         self.assertEqual(evidence.PACKAGE_VERSION, manifest)
 
+    def test_metadata_limit_matches_original(self):
+        self.assertEqual(evidence.MAX_METADATA_BYTES, 64 * 1024 * 1024)
+        self.assertEqual(evidence.MAX_ENTRIES, 100_000)
+
+    def test_archive_refuses_oversized_metadata_and_entries(self):
+        from unittest.mock import patch
+
+        raw = evidence.archive(self.state, "limits")
+        with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+            files = archive.getnames()
+        self.assertGreater(len(files), 2)
+        with patch.object(evidence, "MAX_METADATA_BYTES", 4):
+            with self.assertRaisesRegex(ValueError, "records.json larger than"):
+                evidence.archive(self.state, "limits")
+        with patch.object(evidence, "MAX_ENTRIES", 2):
+            with self.assertRaisesRegex(ValueError, "exceeds the entry limit"):
+                evidence.archive(self.state, "limits")
+
 
 class ProjectPackage(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
