@@ -38,7 +38,13 @@ KIND_TO_LABEL = {
 TARGET_KINDS = {
     "ResearchGoal": {"问题"},
     "Artifact": {"成果", "来源文件"},
-    "Task": {"任务", "假设", "实验"},
+    "Task": {"任务", "假设", "实验", "搜索"},
+    "Evidence": {"证据"},
+    "Claim": {"主张"},
+    "Paper": {"文献"},
+    "SourceFile": {"来源文件", "输入文件"},
+    "ToolCall": {"运行"},
+    "Code": {"运行"},
 }
 
 
@@ -87,11 +93,15 @@ def declare_evidence_record(state, args, uploads=None, request_id=None):
         return {"error": "invalid_evidence", "message": "证据内容必须是非空文本且不超过 2000 字。"}
     sources = [key for key in ("source_paper_link", "source_file_id", "source_webpage_link")
                if args.get(key)]
-    if len(sources) != 1:
-        return {"error": "no_source", "message": "必须且只能提供一个证据来源。"}
+    if not sources:
+        return {"error": "no_source",
+                "message": "证据必须提供一个来源：source_paper_link、source_file_id（已上传 PDF）或 source_webpage_link。"}
+    if len(sources) > 1:
+        return {"error": "ambiguous_source",
+                "message": "只能提供一个证据来源，不能同时传多个。"}
     if args.get("source_webpage_link"):
-        return {"error": "source_webpage_not_supported",
-                "message": "当前不支持网页证据来源，请使用文献或上传文件。"}
+        return {"error": "source_webpage_not_found",
+                "message": "本会话没有可用的网页全文节点，网页不能作为证据来源；请改用文献或 PDF 文件。"}
     locator = args.get("locator") or ""
     evidence_type = args.get("evidence_type") or "quote"
     if not isinstance(locator, str) or len(locator) > 512:
@@ -119,6 +129,9 @@ def declare_evidence_record(state, args, uploads=None, request_id=None):
             return {"error": "source_file_not_found",
                     "message": "没有找到该上传文件，请用 query_graph 确认 file_id。"}
         path = str(uploads[file_id])
+        if not path.lower().endswith(".pdf"):
+            return {"error": "source_file_not_pdf",
+                    "message": "只有 PDF 文件可以作为 Evidence 来源；CSV/图片等数据文件请用 declare_claim 的 cites_source_file_aliases 直接支撑主张。"}
         source_kind = "source_file"
         source_id = file_id
         source_label = path.rsplit("/", 1)[-1]
@@ -171,7 +184,7 @@ def declare_claim_record(state, args, request_id=None):
     if not isinstance(evidence_refs, dict) or not isinstance(artifact_refs, dict):
         return {"error": "invalid_citation", "message": "引用别名必须是对象。"}
     if len(evidence_refs) + len(artifact_refs) == 0:
-        return {"error": "claim_needs_citation", "message": "主张至少需要引用一个证据或成果。"}
+        return {"error": "no_cites_target", "message": "主张至少需要引用一个证据、成果或来源文件。"}
     if len(evidence_refs) + len(artifact_refs) > 20:
         return {"error": "too_many_citations", "message": "单条主张引用过多。"}
     cites, chip_map = {}, {}
@@ -346,15 +359,15 @@ def trace_graph(state, node_id, target_label="ResearchGoal", max_hops=24):
     from . import memory
 
     if not isinstance(node_id, str) or not node_id.strip() or len(node_id) > 160:
-        return {"error": "invalid_node_id", "message": "节点编号无效。"}
+        return {"error": "bad_request", "code": "bad_request", "message": "node_id must be non-empty"}
     if target_label not in TARGET_KINDS:
-        return {"error": "invalid_target_label", "message": "不支持的目标节点类型。"}
+        return {"error": "bad_request", "code": "bad_request", "message": f"unknown target label: {target_label}"}
     if type(max_hops) is not int or not 1 <= max_hops <= 32:
-        return {"error": "invalid_max_hops", "message": "max_hops 必须在 1 到 32 之间。"}
+        return {"error": "bad_request", "code": "bad_request", "message": "max_hops must be in [1, 32]"}
     graph = memory.project(memory.snapshot(state))
     nodes = {node["key"]: node for node in graph["nodes"]}
     if node_id not in nodes:
-        return {"error": "not_found", "message": "找不到起始节点。"}
+        return {"error": "not_found", "code": "not_found", "message": f"node not found: {node_id}"}
     targets = TARGET_KINDS[target_label]
     adjacency = {}
     for source, target, relation in graph["edges"]:
@@ -365,22 +378,27 @@ def trace_graph(state, node_id, target_label="ResearchGoal", max_hops=24):
     def shaped(key, via_edge="", terminal=False):
         node = nodes[key]
         kind = node.get("kind") or ""
+        label = KIND_TO_LABEL.get(kind, kind or "Node")
+        excerpt = str(node.get("title") or "")[:200]
         return dict(
-            id=key, key=key, kind=kind, label=KIND_TO_LABEL.get(kind, kind or "Node"),
-            excerpt=str(node.get("title") or "")[:200], via_edge=via_edge,
+            id=key, key=key, kind=kind, label=label,
+            excerpt=excerpt, via_edge=via_edge,
             is_terminal=terminal,
+            node=dict(label=label, id=key, title=excerpt, kind=kind),
         )
 
     start = shaped(node_id)
     if (nodes[node_id].get("kind") or "") in targets:
         start["is_terminal"] = True
         return dict(startNode=start, chain=[start], broken=False,
-                    truncated=False, reason="")
+                    truncated=False, reason=f"reached terminal node {target_label}")
     queue = [(node_id, 0, [start])]
     seen = {node_id}
     frontier_has_more = False
+    last_node = node_id
     while queue:
         current, depth, path = queue.pop(0)
+        last_node = current
         if depth >= max_hops:
             if any(nxt not in seen for nxt, _ in adjacency.get(current, [])):
                 frontier_has_more = True
@@ -394,13 +412,13 @@ def trace_graph(state, node_id, target_label="ResearchGoal", max_hops=24):
             new_path = path + [item]
             if terminal:
                 return dict(startNode=start, chain=new_path, broken=False,
-                            truncated=False, reason="")
+                            truncated=False, reason=f"reached terminal node {target_label}")
             queue.append((nxt, depth + 1, new_path))
     if frontier_has_more:
         return dict(startNode=start, chain=[start], broken=False,
-                    truncated=True, reason="达到跳数上限，溯源链未走完。")
+                    truncated=True, reason=f"truncated at max_hops={max_hops}")
     return dict(startNode=start, chain=[start], broken=True, truncated=False,
-                reason="找不到通往研究目标的来源链（断点：" + node_id + "）。")
+                reason=f"no upstream of {last_node}")
 
 
 CHAIN_KINDS = ("supports", "artifact", "task", "upstream")

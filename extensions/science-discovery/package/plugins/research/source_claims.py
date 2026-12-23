@@ -108,7 +108,7 @@ async def invoke(host, ops, turn, name, args):
     evidence_refs = args.get("cites_evidence_aliases") or {}
     artifact_refs = args.get("cites_artifact_aliases") or {}
     if args.get("cites_dbrecord_aliases") or args.get("cites_db_record_aliases"):
-        return dict(error="unsupported_citation_kind", message="当前插件不支持数据库记录引用。")
+        return dict(error="db_record_not_found", message="本会话没有该数据库记录（当前插件未接入 db_search 记录）。")
     if (not isinstance(text, str) or not text.strip() or len(text) > 2000
             or continuity.forbidden(text) or not isinstance(refs, dict)
             or not isinstance(evidence_refs, dict) or not isinstance(artifact_refs, dict)
@@ -123,7 +123,7 @@ async def invoke(host, ops, turn, name, args):
             return memory_result
     if not refs:
         if memory_result is None:
-            return dict(error="claim_needs_citation", message="主张至少需要引用一个来源。")
+            return dict(error="no_cites_target", message="主张至少需要引用一个来源。")
         return memory_result
     if not 1 <= len(refs) <= 3:
         return dict(error="source_limit")
