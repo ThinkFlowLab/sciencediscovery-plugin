@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import threading
 import time
 import urllib.error
@@ -43,6 +44,27 @@ FAULT_STATUSES = frozenset({"failed", "cancelled", "interrupted"})
 SIGNATURE_HEADER = "x-science-execution-signature"
 TIMESTAMP_HEADER = "x-science-execution-timestamp"
 
+log = logging.getLogger("sciencediscovery.evolve.npu_job")
+
+#: Runner contract error codes whose code is safe to surface. Any code not in
+#: this map, and any remote error text, is untrusted: it is dropped from the
+#: raised message and only logged locally (mirrors the upstream allowlist in
+#: packages/executor/src/runner-client.ts RUNNER_ERROR_CODE_MESSAGES).
+REMOTE_ERROR_MESSAGES: Mapping[str, str] = {
+    "EXECUTION_ID_CONFLICT": "the runner already has an execution with this id",
+    "EXECUTION_NOT_FOUND": "the runner no longer knows this execution",
+    "EXECUTION_UNAVAILABLE": "the runner cannot accept executions right now",
+    "EXECUTION_RECOVERY_PENDING": "the runner is recovering its execution ledger",
+    "EXECUTION_RESOURCE_QUARANTINED": "the runner quarantined this execution's resources",
+    "EXECUTION_LEDGER_UNAVAILABLE": "the runner's execution ledger is unavailable",
+    "RUNNER_ALREADY_ACTIVE": "another runner already owns this ledger",
+    "RUNNER_SHUTTING_DOWN": "the runner is shutting down",
+    "WORKSPACE_COMMIT_FAILED": "the runner could not commit the workspace",
+}
+
+#: The fixed local message for any other remote failure. Never carries remote text.
+REMOTE_ERROR_GENERIC = "the runner rejected or failed this request"
+
 
 class NpuJobError(RuntimeError):
     """This search asked for an NPU job and cannot submit one."""
@@ -52,6 +74,75 @@ def execution_signature(token: str, timestamp: str, body: str) -> str:
     """The Runner's execution signature: HMAC-SHA256 of timestamp and body hash."""
     body_hash = hashlib.sha256(body.encode("utf-8")).hexdigest()
     return hmac.new(token.encode("utf-8"), f"{timestamp}\n{body_hash}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _canonical_json(value: Any) -> str:
+    """The Runner's canonical JSON for result digests.
+
+    Mirrors upstream ``services/runner/src/execution-manager.ts``
+    ``canonicalJson``: object keys sort recursively (integer index keys first
+    in numeric order, then the rest in code-unit order); arrays keep order;
+    ``JSON.stringify`` semantics for scalars.
+    """
+    if isinstance(value, dict):
+
+        def sort_key(key: str) -> Tuple[int, int, str]:
+            if key.isdigit() and (key == "0" or not key.startswith("0")):
+                return (0, int(key), key)
+            return (1, 0, key)
+
+        parts = []
+        for key in sorted(value.keys(), key=sort_key):
+            parts.append(json.dumps(key, ensure_ascii=False) + ":" + _canonical_json(value[key]))
+        return "{" + ",".join(parts) + "}"
+    if isinstance(value, list):
+        return "[" + ",".join(_canonical_json(item) if item is not None else "null" for item in value) + "]"
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _result_digest(value: Any) -> str:
+    return "sha256:" + hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def _sanitized_remote_error(status: int, payload: Any) -> str:
+    """Turn a Runner error response into a fixed local message.
+
+    Only an allowlisted ``code`` survives, mapped to its local message; the
+    remote ``error``/``message`` text is never copied into the raised message
+    (it is untrusted and logged locally instead).
+    """
+    code = None
+    if isinstance(payload, dict):
+        candidate = payload.get("code")
+        if isinstance(candidate, str) and candidate in REMOTE_ERROR_MESSAGES:
+            code = candidate
+    if code is not None:
+        return f"the runner rejected this request ({status}, {code})"
+    return f"the runner rejected this request ({status})"
+
+
+def _verify_result_digest(record: Mapping[str, Any]) -> Tuple[bool, str]:
+    """Check ``evidence.resultDigest`` before trusting the record's result.
+
+    Mirrors upstream ``managedExecutionTimes``: a completed record that
+    carries a result digest is verified against a locally recomputed digest
+    of its ``result``; a mismatch means the Runner-owned bytes changed and
+    the whole result is discarded. A record without a digest (Runners that
+    do not send one) passes unchanged, as upstream.
+    """
+    evidence = record.get("evidence")
+    if not isinstance(evidence, dict):
+        return True, ""
+    claimed = evidence.get("resultDigest")
+    result = record.get("result")
+    if not isinstance(claimed, str) or not claimed or result is None:
+        return True, ""
+    algorithm, _, value = claimed.partition(":")
+    if algorithm != "sha256" or not value:
+        return False, "unsupported-algorithm"
+    if _result_digest(result) != claimed:
+        return False, "digest-mismatch"
+    return True, ""
 
 
 def score_for_search(metrics: Mapping[str, Any]) -> float:
@@ -178,7 +269,16 @@ class RunnerNpuClient:
                 continue
             if state != "completed":
                 return {"status": state or "unknown", "execution_id": execution_id}, None
-            stdout = str((record.get("result") or {}).get("stdout") or "")
+            result = record.get("result")
+            verdict, reason = _verify_result_digest(record)
+            if not verdict:
+                log.warning(
+                    "result digest mismatch for execution %s: %s",
+                    execution_id, reason,
+                )
+                return {"status": "failed", "execution_id": execution_id,
+                        "reason": "RESULT_DIGEST_MISMATCH"}, None
+            stdout = str((result or {}).get("stdout") or "")
             return {"status": "completed", "execution_id": execution_id}, _artifact(stdout)
 
     def _execution_path(self, execution_id: str, suffix: str = "") -> str:
@@ -203,7 +303,19 @@ class RunnerNpuClient:
                 status = response.status
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", errors="replace")
-            raise NpuJobError(f"runner {method} {path} returned {error.code}: {detail}") from error
+            try:
+                payload = json.loads(detail) if detail else None
+            except json.JSONDecodeError:
+                payload = None
+            # The remote error text and any code outside the allowlist are
+            # untrusted (upstream runner-client.ts): only an allowlisted code
+            # survives in the message, mapped to a fixed local wording; the
+            # raw body is logged locally for diagnostics, never raised.
+            log.warning("runner %s %s failed with %s: %s",
+                        method, path.split("?", 1)[0], error.code, detail[:500])
+            raise NpuJobError(
+                _sanitized_remote_error(error.code, payload)
+            ) from error
         except urllib.error.URLError as error:
             raise NpuJobError(f"runner {method} {path} failed: {error.reason}") from error
         if not payload:
