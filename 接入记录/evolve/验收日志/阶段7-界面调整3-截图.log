@@ -1,0 +1,31 @@
+pending has checkpoint true true true
+pending task card absent true
+pending above class count 1
+errors1 []
+done sections [
+  [ '最佳分数', false ],
+  [ '最佳分数曲线', false ],
+  [ '搜索树', false ],
+  [ '预算', false ]
+]
+errors2 []
+exit task card 1
+errors3 []
+done open 1
+done bodylen 2380 labels [
+  [ '最佳分数', true ],
+  [ '最佳分数曲线', true ],
+  [ '搜索树', true ],
+  [ '预算', true ],
+  [ '打开 Evolve 面板', true ]
+]
+done errors []
+exit open 1
+exit bodylen 2572 labels [
+  [ '最佳分数', true ],
+  [ '最佳分数曲线', true ],
+  [ '搜索树', true ],
+  [ '预算', true ],
+  [ '打开 Evolve 面板', true ]
+]
+exit errors []

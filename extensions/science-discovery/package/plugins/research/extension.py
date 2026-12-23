@@ -7,7 +7,7 @@ import threading
 
 from . import prompt_sd, runtime_client, artifacts, agent_tools, output_files
 from . import lab, diagram, setup_sd, structures, assist, composer
-from . import recovery, quick_review, sd_runner
+from . import recovery, quick_review, sd_runner, evolve_algorithms as algorithms, evolve_memory
 import asyncio, uuid, logging, time, math
 import json
 import re
@@ -26,9 +26,10 @@ from jiuwenswarm.extensions_v2.webui.models import (
 
 PKG = "science.discovery.research"
 BAR = "conversation.input.below"
+ABOVE = "conversation.input.above"
 PANEL = "conversation.panel.right"
 AFTER = "conversation.session.content.after"
-SLOTS = {BAR: "mode", PANEL: "notebook", AFTER: "reply"}
+SLOTS = {ABOVE: "evolveTask", BAR: "mode", PANEL: "notebook", AFTER: "reply"}
 STATE = StateRef(PKG, "research", scope="session")
 MODES = {
     "off": ("普通会话", ""),
@@ -238,7 +239,7 @@ def notebook_start():
                           color="blue", variant="filled"),
                    muted("拆解问题，比较假设"), gap="sm"),
             column(action("程序演进实验", "pick_evolve", icon="chart-column", shape="round",
-                          color="purple", variant="filled"),
+                          color="purple", variant="filled", openPanel="evolve"),
                    muted("迭代优化，验证效果"), gap="sm"),
             wrap=True, gap="lg",
         ),
@@ -313,7 +314,97 @@ def saved_studies(state):
 DELIVERY_LABELS = {"budget_exhausted": "预算停止", "seed_won": "保留基线"}
 
 
+def evolve_task_card(state):
+    """Keep an Evolve entry visible in the task composer after switching modes."""
+    d = state.get("design")
+    if isinstance(d, dict) and not d.get("job") and d.get("status") in ("design", "unsupported"):
+        # A design is still a conversation checkpoint, not a search yet.
+        return None
+    if not isinstance(d, dict):
+        history = [
+            x for x in (state.get("experiments") or [])
+            if isinstance(x, dict)
+        ]
+        if not history:
+            return None
+        latest = history[-1]
+        goal = str(
+            latest.get("objective")
+            or ((latest.get("link") or {}).get("hypothesis") if isinstance(latest.get("link"), dict) else "")
+            or "历史实验"
+        ).strip().replace("\n", " ")
+        if len(goal) > 72:
+            goal = goal[:72].rstrip() + "…"
+        return card(column(
+            row(icon("chart-column"), text("程序演进实验", strong=True),
+                tag("历史实验", "default"), wrap=True),
+            text(goal, size="small"),
+            row(muted(f"{len(history)} 次历史实验"),
+                action("打开 Evolve 面板", "ed_board", type="link", openPanel="evolve"),
+                justify="between", wrap=True, gap="sm"),
+            gap="sm",
+        ))
+    status = d.get("status") or "design"
+    job = d.get("job") if isinstance(d.get("job"), dict) else {}
+    skipped = job.get("deliverySkipped")
+    label = DELIVERY_LABELS.get(skipped) or experiment.STATUS.get(status, str(status))
+    color = {
+        "done": "default" if skipped == "seed_won" else "success",
+        "failed": "error",
+        "cancelled": "default",
+        "unsupported": "warning",
+    }.get(status, "processing")
+    if skipped == "budget_exhausted":
+        color = "warning"
+    try:
+        algorithm = experiment.algorithm(d)
+    except Exception:
+        algorithm = str(d.get("algorithm") or "")
+    if status == "checking":
+        detail = "正在验证基线" if d.get("probeStage") == "baseline" else "正在准备计算环境"
+    elif status == "running":
+        nodes = d.get("progress") or job.get("nodes") or []
+        evaluated = sum(
+            1 for x in nodes
+            if isinstance(x, dict) and x.get("index") != 0
+        )
+        total = d.get("rounds")
+        detail = f"{algorithm} · 已评估 {evaluated}" + (f" / {total}" if total else "")
+    elif status == "design":
+        step = d.get("step")
+        detail = f"{algorithm} · 等待确认" + (
+            f" · 第 {step} 步" if isinstance(step, int) and step else ""
+        )
+    elif status == "done":
+        version = d.get("version") or job.get("version")
+        detail = f"{algorithm} · 已完成" + (f" · 成果 v{version}" if version else "")
+    elif status == "failed":
+        detail = f"{algorithm} · 未完成 · 可在面板查看原因"
+    elif status == "cancelled":
+        detail = f"{algorithm} · 已取消"
+    elif status == "unsupported":
+        detail = f"{algorithm} · 需要补充条件"
+    else:
+        detail = algorithm
+    goal = str(d.get("objective") or "未命名任务").strip().replace("\n", " ")
+    if len(goal) > 72:
+        goal = goal[:72].rstrip() + "…"
+    return card(column(
+        row(icon("chart-column"), text("程序演进实验", strong=True),
+            tag(label, color), wrap=True),
+        text(goal, size="small"),
+        row(muted(detail),
+            action("打开 Evolve 面板", "ed_board", type="link", openPanel="evolve"),
+            justify="between", wrap=True, gap="sm"),
+        gap="sm",
+    ))
+
+
 def composer_controls(state):
+    return _composer_controls(state)
+
+
+def _composer_controls(state):
     mode = state["mode"]
 
     def simple(label, key, **props):
@@ -358,7 +449,7 @@ def composer_controls(state):
                 source = f"节点 {old['link']['number']}" if old.get("link") else old["metric"]
                 choices.append((old["id"], f"中止 {i} · {experiment.algorithm(old)} · {source} · {len(nodes)} 个候选"))
             for v, j in sources:
-                method = "PUCT" if j["method"] == "puct" else "OpenEvolve"
+                method = experiment.method_label(j["method"])
                 choices.append((j["id"], f"v{v['id']} · {method} · {j['metric']}"))
             caption = f"v{origin[0]['id']}" if origin else "选基线"
             if archived:
@@ -383,13 +474,13 @@ def composer_controls(state):
                 line = row(*picks, simple("返回", "ed_back_" + d["id"]), gap="none", wrap=True)
                 return column(line, muted(d["fork_error"]), gap="sm") if d.get("fork_error") else line
         if not d or not d["step"]:
-            alg = "OpenEvolve" if experiment.preferred_algorithm(state) == "openevolve" else "PUCT"
+            alg = algorithms.display(experiment.preferred_algorithm(state))
             auto = d.get("auto") if d else state.get("next_auto")
             picks.append(
                 menu(
                     "ed_algorithm",
                     "搜索算法",
-                    [("puct", "PUCT"), ("openevolve", "OpenEvolve")],
+                    algorithms.choices(),
                     text(alg, size="small"),
                 )
             )
@@ -413,8 +504,17 @@ def composer_controls(state):
             "checking": "验证中 · 看板",
             "running": "运行中 · 查看进展",
         }.get((d or {}).get("status"), "看板")
-        picks.append(simple(board_label, "ed_board", openPanel="notebook",
+        picks.append(simple(board_label, "ed_board", openPanel="evolve",
                             **({} if design.reusable(state) else {"icon": "chart-column"})))
+        memory_on = bool((d.get("memory") or {}).get("enabled")) if d else bool(state.get("next_memory"))
+        picks.append(simple("任务记忆：开" if memory_on else "任务记忆：关", "ed_memory"))
+        if d:
+            memory_status = evolve_memory.status(d)
+            if memory_status["entries"]:
+                picks.append(simple(
+                    "清除记忆",
+                    "ed_memory_clear_" + evolve_memory.task_key(memory_status["taskId"])[:12],
+                ))
         line = row(*picks, gap="none", wrap=True)
         if not d or not d["step"]:
             if d.get("fork_error"):
@@ -432,24 +532,6 @@ def composer_controls(state):
             if d.get("fork_error"):
                 return column(line, muted(d["fork_error"]), gap="sm")
             return line
-        if not d.get("request") or d.get("migrated") or (d.get("draft") or (d.get("datasetSeed") or d.get("gateSeed"))) and d["status"] == "design":
-            if (d.get("draft") or (d.get("datasetSeed") or d.get("gateSeed"))) and d["status"] == "design":
-                token = checkpoint_token(d)
-                return column(
-                    line,
-                    row(muted(f"{d['step']}/4 · {experiment.TITLES[d['step']]}"),
-                        action("核对基线代码" if (d.get("datasetSeed") or d.get("gateSeed")) else "核对基线和评估器", "draft_" + d["id"], type="link",
-                               openPanel="reader", icon="file-text"),
-                        wrap=True, justify="between", gap="none"),
-                    muted(d.get("error") or experiment.describe(d)),
-                    row(confirm_experiment(d),
-                        *([action("标准预算" if d.get("extended") else "提高预算",
-                                  "ed_budget_" + token, type="text")] if d["step"] == 3 else []),
-                        action("取消", "ed_stop_" + token, type="text"),
-                        muted("本轮请求精简代码" if d.get("concise_retry") else "主对话可调整算法和扩展次数"), wrap=True),
-                    gap="sm",
-                )
-            return column(line, checkpoint(d), gap="sm")
         return line
     b = conversation.current(state)
     if mode == "tree":
@@ -555,7 +637,7 @@ def metrics(*pairs):
 
 def experiment_history_row(job):
     goal = lab.experiment_goal(job)
-    method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
+    method = experiment.method_label(job["method"])
     number = (job.get("link") or {}).get("number")
     label = DELIVERY_LABELS.get(job.get("deliverySkipped"))
     if not label:
@@ -573,6 +655,104 @@ def experiment_history_row(job):
         *([muted(tie)] if tie else []),
         muted(goal if len(goal) <= 96 else goal[:96].rstrip() + "…"), gap="sm",
     )
+
+
+
+
+def evolve_score_text(value):
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+        return "—"
+    text = f"{value:.3g}"
+    if text == "1" and value != 1:
+        return str(value)
+    if text == "-0" and value != 0:
+        return str(value)
+    return text
+
+
+def evolve_nodes(job, design):
+    raw = job.get("nodes") or design.get("progress") or []
+    return [x for x in raw if isinstance(x, dict) and type(x.get("index")) is int]
+
+
+def evolve_depths(nodes):
+    by_index = {x["index"]: x for x in nodes}
+    depths = {}
+
+    def depth(index, seen=()):
+        if index in depths:
+            return depths[index]
+        if index in seen:
+            return 0
+        parent = by_index[index].get("parent")
+        value = 0 if parent not in by_index or parent == index else depth(parent, (*seen, index)) + 1
+        depths[index] = value
+        return value
+
+    for node in nodes:
+        depth(node["index"])
+    return depths
+
+
+def evolve_overview(d, job):
+    nodes = evolve_nodes(job, d)
+    scored = [x for x in nodes if isinstance(x.get("score"), (int, float))
+              and not isinstance(x.get("score"), bool) and math.isfinite(x["score"])]
+    best = max((x["score"] for x in scored), default=None)
+    best_text = evolve_score_text(best)
+    delta = None
+    ordered = sorted(scored, key=lambda x: x["index"])
+    baseline = next((x["score"] for x in ordered if x["index"] == 0), None)
+    if baseline is not None:
+        previous = baseline
+        best_so_far = baseline
+        for row in ordered:
+            if row["index"] == 0 or row["score"] <= best_so_far:
+                continue
+            previous, best_so_far = best_so_far, row["score"]
+        if best_so_far != baseline and previous not in (None, 0):
+            delta = f"{(best_so_far - previous) / abs(previous):+.1%}"
+    valid = sum(1 for x in nodes if x.get("score") is not None)
+    total = len(nodes)
+    depths = evolve_depths(nodes)
+    generations = max(depths.values(), default=0)
+    tokens = job.get("modelTokens")
+    if tokens is None:
+        tokens = d.get("modelTokens")
+    token_text = f"{tokens:,}" if isinstance(tokens, int) and not isinstance(tokens, bool) else "—"
+    return [
+        ("最佳分数", best_text + (f" {delta}" if delta else "")),
+        ("有效候选", f"{valid}/{total}" if total else "—"),
+        ("代数", str(generations)),
+        ("算法", experiment.algorithm(d)),
+        ("Token", token_text),
+    ]
+
+
+def evolve_budget(d, job):
+    nodes = evolve_nodes(job, d)
+    count = sum(1 for x in nodes if x["index"] != 0)
+    rounds = d.get("rounds")
+    tokens = job.get("modelTokens")
+    if tokens is None:
+        tokens = d.get("modelTokens")
+    try:
+        limits = experiment.programs.budget(d)
+        max_tokens = limits.get("maxTokens")
+        max_seconds = limits.get("timeoutSeconds")
+    except Exception:
+        max_tokens = max_seconds = None
+    token_value = (
+        f"{tokens:,} / {max_tokens:,}" if isinstance(tokens, int) and isinstance(max_tokens, int)
+        else f"{tokens:,}" if isinstance(tokens, int)
+        else "—"
+    )
+    rows = [
+        ("Token", token_value),
+        ("扩展", f"{count} / {rounds}" if rounds else str(count)),
+        ("代数", str(max(evolve_depths(nodes).values(), default=0))),
+    ]
+    return rows
 
 
 def experiment_heading(d):
@@ -690,7 +870,7 @@ def node_measurement(state, tree, node, run):
     version = run["version"]
     if not job:
         return text(f"实测记录 v{version} · " + run["summary"])
-    method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
+    method = experiment.method_label(job["method"])
     heading = section(f"节点实验 v{version} · {method}", action(
         "查看溯源", f"cv_trace_{version}", type="link", openPanel="notebook"))
     test = job.get("test")
@@ -751,7 +931,7 @@ def source_actions(v, materials):
 
 
 def judgment_trace(job, expanded, version=None, materials=None):
-    method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
+    method = experiment.method_label(job["method"])
     kind = "codec" if "holdout" in job else "program" if "test" in job else "text"
     design = dict(kind=kind, status="done", direction=job.get("direction"), metric=job.get("metric"))
     summary = None
@@ -862,13 +1042,26 @@ def version_changes(state, base, selected):
     return result
 
 
-def view(slot, state, image_url=None, files=None, preview=None):
+def view(slot, state, image_url=None, files=None, preview=None, standalone=False,
+         chart_url=None, tree_url=None):
     mode = state["mode"]
     active = mode != "off"
     branches = state["branches"]
     ix = state["active"]
     branch = branches[ix]
     notes = branch["notes"]
+    if slot == ABOVE:
+        d = state.get("design")
+        if (
+            isinstance(d, dict)
+            and state.get("mode") == "evolve"
+            and d.get("status") == "design"
+            and d.get("step")
+            and d.get("checkpointSurface", "above") == "above"
+        ):
+            return checkpoint(d)
+        task = evolve_task_card(state)
+        return task if task is not None else row()
     if slot == BAR:
         controls = composer_controls(state)
         link = state.get("preview_link")
@@ -890,6 +1083,11 @@ def view(slot, state, image_url=None, files=None, preview=None):
         )
     page = state.get("page", "tree")
     versions = state.get("versions", [])
+    nav_pages = [
+        ("tree", "研究树"),
+        ("versions", "成果"),
+        ("preview", "预览"),
+    ]
     nav = row(
         *(
             action(
@@ -908,12 +1106,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     else {"type": "text"}
                 ),
             )
-            for k, title in (
-                ("tree", "研究树"),
-                ("evolve", "Evolve"),
-                ("versions", "成果"),
-                ("preview", "预览"),
-            )
+            for k, title in nav_pages
         ),
         action("文献", "page_papers", type="link" if page == "papers" else "text"),
         action("图谱", "memory", icon="layout-grid", openPanel="reader", type="text"),
@@ -930,6 +1123,12 @@ def view(slot, state, image_url=None, files=None, preview=None):
     )
 
     def panel(*items):
+        if standalone:
+            return Node(
+                "Panel",
+                {"title": "Evolve", "icon": "chart-column"},
+                (column(*items, padding="md", gap="md"),),
+            )
         if state.get("picker") == "carry":
             items = (saved_studies(state),)
         elif not active and page in ("tree", "evolve"):
@@ -1640,7 +1839,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
     if page == "evolve":
         d = state.get("design")
         if not d or not d["step"]:
-            engine = "OpenEvolve" if experiment.preferred_algorithm(state) == "openevolve" else "PUCT"
+            engine = algorithms.display(experiment.preferred_algorithm(state))
             auto = d.get("auto") if d else state.get("next_auto")
             blocks = [
                 section("实验进展", tag("等待任务" if mode == "evolve" else "尚未开始", "default")),
@@ -1679,10 +1878,28 @@ def view(slot, state, image_url=None, files=None, preview=None):
             count = sum(x["index"] != 0 for x in nodes)
             summary = comparison(d, job)
             blocks = [
-                section("实验进展", row(tag(experiment.algorithm(d), "default"),
-                                    tag("已中断" if interrupted else status_name or experiment.STATUS[status], color))),
-                experiment_heading(d),
+                column(
+                    section("实验进展", muted("程序演进实验")),
+                    experiment_heading(d),
+                    row(tag("算法 · " + experiment.algorithm(d), "default"),
+                        tag("已中断" if interrupted else status_name or experiment.STATUS[status], color),
+                        wrap=True, gap="sm"),
+                    gap="sm",
+                ),
+                card(metrics(*evolve_overview(d, job))),
             ]
+            if chart_url:
+                blocks.append(card(column(
+                    section("最佳分数曲线", muted(f"{count} 个新候选")),
+                    Node("Image", {
+                        "src": chart_url,
+                        "width": "100%",
+                        "height": 220,
+                        "preview": True,
+                        "alt": "最佳分数曲线",
+                    }),
+                    gap="sm",
+                )))
             if job.get("stop") == "budget_exhausted":
                 blocks.append(row(tag("未发布" if skipped else "预算不足", "warning"),
                                   muted(f"模型请求 {job['calls']} / {d['rounds']} · 已完成复算"),
@@ -1799,10 +2016,28 @@ def view(slot, state, image_url=None, files=None, preview=None):
                         extra.append(muted(f"另有 {len(notes)-4} 份源码未通过导入检查"))
                     if repeats:
                         extra.append(muted(f"{len(repeats)} 次正文重复，忽略文件开头的说明。评分保留。"))
-                blocks.append(card(column(
-                    section(title, muted(caption)), *extra,
-                    *rows, gap="sm",
-                )))
+                node_side = column(*rows, gap="sm", flex=1) if rows else column(
+                    muted("暂无候选"), flex=1
+                )
+                tree_side = (
+                    Node("Image", {
+                        "src": tree_url,
+                        "width": "46%",
+                        "height": 300,
+                        "preview": True,
+                        "alt": "搜索树",
+                    })
+                    if tree_url else None
+                )
+                blocks.append(card(
+                    section("搜索树", muted(f"{title} · {caption}")),
+                    *extra,
+                    row(
+                        node_side,
+                        *([tree_side] if tree_side is not None else []),
+                        align="start", gap="md", wrap=True,
+                    ),
+                ))
             if job:
                 source = (
                     f"{job.get('model', '未知模型')} · {job['calls']} 次模型调用"
@@ -1811,6 +2046,61 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 if job.get("runtimeVersion"):
                     source += " · " + runtime_client.runtime_label(job)
                 blocks.append(muted(source))
+            blocks.append(card(column(
+                section("预算"),
+                *[
+                    row(muted(label), text(value), justify="between", wrap=True, gap="sm")
+                    for label, value in evolve_budget(d, job)
+                ],
+                gap="sm",
+            )))
+        dropped = 0
+        dropped_reasons = []
+        if d:
+            dropped_job = d.get("job") or {}
+            dropped = dropped_job.get("droppedExpansions") or d.get("droppedExpansions") or 0
+            dropped_reasons = dropped_job.get("droppedReasons") or d.get("droppedReasons") or []
+        if isinstance(dropped, int) and not isinstance(dropped, bool) and dropped > 0:
+            note = f"丢失 {dropped} 次扩展"
+            reasons = [str(x) for x in dropped_reasons if str(x).strip()][:2]
+            if reasons:
+                note += "：" + "；".join(r[:120] for r in reasons)
+            blocks.append(muted(note))
+        memory_status = (
+            evolve_memory.status(d) if d else dict(
+                enabled=bool(state.get("next_memory")), taskId="", entries=0, chars=0,
+                maxChars=evolve_memory.MAX_SUMMARY_CHARS,
+                maxEntryChars=evolve_memory.MAX_ENTRY_CHARS,
+                maxEntries=evolve_memory.MAX_ENTRIES,
+            )
+        )
+        memory_key = (
+            evolve_memory.task_key(memory_status["taskId"])[:12]
+            if memory_status.get("taskId") else ""
+        )
+        memory_actions = [
+            action("关闭任务记忆" if memory_status["enabled"] else "开启任务记忆",
+                   "ed_memory", type="text")
+        ]
+        if memory_status["entries"] and memory_key:
+            memory_actions.append(
+                action("清除任务记忆", "ed_memory_clear_" + memory_key, type="text"))
+        memory_detail = (
+            "任务 " + memory_status["taskId"][:32] if memory_status.get("taskId")
+            else "按任务标识或目标自动隔离"
+        )
+        memory_detail += (
+            f" · 已记录 {memory_status['entries']} 条 / 上限 {memory_status['maxEntries']} 条"
+            f" · 摘要 {memory_status['chars']} / {memory_status['maxChars']} 字"
+            f" · 单条上限 {memory_status['maxEntryChars']} 字"
+        )
+        blocks.append(card(column(
+            section("任务记忆", tag("已开启" if memory_status["enabled"] else "关闭",
+                                    "success" if memory_status["enabled"] else "default")),
+            muted(memory_detail),
+            row(*memory_actions, wrap=True, gap="sm"),
+            gap="sm",
+        )))
         history = state.get("experiments", [])
         if history:
             blocks.append(
@@ -2663,7 +2953,7 @@ def confirm_experiment(d):
     return action(
         checkpoint_label(d), "ed_yes_" + checkpoint_token(d),
         color="blue", variant="solid",
-        **({"openPanel": "notebook"} if d["step"] == 2 else {}),
+        **({"openPanel": "evolve"} if d["step"] == 2 else {}),
     )
 
 
@@ -3069,7 +3359,7 @@ def checkpoint(d):
     if step == 2 and d["status"] == "design":
         blocks.append(muted("回复「确认」或点击「核对预算」查看费用上限。此步不会启动搜索。"))
     else:
-        actions.append(action("进展看板", "ed_board", type="link", openPanel="notebook"))
+        actions.append(action("进展看板", "ed_board", type="link", openPanel="evolve"))
     blocks.append(row(*actions, wrap=True, gap="sm"))
     return Node("Card", {"size": "small"}, (column(*blocks, gap="sm"),))
 
@@ -3249,9 +3539,7 @@ def reply_main(state, request_id):
                 return muted(label)
             if d["status"] in ("failed", "cancelled"):
                 return muted("Evolve 执行失败" if d["status"] == "failed" else "Evolve 已取消")
-        if d["status"] in ("done", "failed", "cancelled") or (
-            (d.get("draft") or (d.get("datasetSeed") or d.get("gateSeed"))) and d["status"] == "design"
-        ):
+        if d["status"] in ("done", "failed", "cancelled"):
             return row()
         return checkpoint(d)
     # Keep plain chat untouched, and never attach one turn's actions to another.
@@ -3283,7 +3571,7 @@ def reply_main(state, request_id):
                 "go_evolve",
                 type="link",
                 icon="chart-column",
-                openPanel="notebook",
+                openPanel="evolve",
             )
         )
     parts.append(
@@ -3415,13 +3703,32 @@ def update(state, key, value):
     if key == "ed_board":
         state["page"] = "evolve"
         return True
-    if key == "ed_algorithm" and value in ("puct", "openevolve"):
+    if key == "ed_memory":
+        d = state.get("design")
+        if d:
+            cfg = dict(d.get("memory") or {"enabled": False, "taskId": ""})
+            cfg["enabled"] = not bool(cfg.get("enabled"))
+            d["memory"] = cfg
+        else:
+            state["next_memory"] = not bool(state.get("next_memory"))
+        return True
+    if key.startswith("ed_memory_clear_"):
+        d = state.get("design")
+        if not d:
+            return False
+        task_id = evolve_memory.task_id_for(d)
+        if key[len("ed_memory_clear_"):] != evolve_memory.task_key(task_id)[:12]:
+            return False
+        evolve_memory.clear(d)
+        return True
+    if key == "ed_algorithm" and isinstance(value, str) and algorithms.is_registered(value):
         d = state.get("design")
         if d and d.get("step"):
             return False
-        state["algorithm"] = value
+        canonical = algorithms.canonical(value)
+        state["algorithm"] = canonical
         if d:
-            d["algorithm"] = value
+            d["algorithm"] = canonical
         return True
     if key == "ed_confirm":
         d = state.get("design")
@@ -3439,7 +3746,9 @@ def update(state, key, value):
         if key == "ed_new" or not d:
             d = experiment.create(state, "")
         if key == "ed_algo":
-            state["algorithm"] = "openevolve" if d["algorithm"] == "puct" else "puct"
+            order = algorithms.names()
+            current = algorithms.canonical(d.get("algorithm", "auto")) or order[0]
+            state["algorithm"] = order[(order.index(current) + 1) % len(order)] if order else current
             d["algorithm"] = state["algorithm"]
         return True
     if key == "ed_trace":
@@ -3898,10 +4207,21 @@ class Research:
         if (
             req.package_id in ("", PKG)
             and req.slot_id == PANEL
-            and req.instance_key in ("", "reader")
             and req.session_id
         ):
-            await self.open_reader(ops, RenderTarget(req.session_id, PANEL, PKG, "reader"))
+            if req.instance_key in ("", "notebook"):
+                await ops.ui.render(
+                    UiRenderInput(RenderTarget(req.session_id, PANEL, PKG, "notebook"))
+                )
+            if req.instance_key in ("", "evolve"):
+                await ops.ui.render(
+                    UiRenderInput(RenderTarget(req.session_id, PANEL, PKG, "evolve"))
+                )
+            if req.instance_key in ("", "reader"):
+                await self.open_reader(
+                    ops, RenderTarget(req.session_id, PANEL, PKG, "reader")
+                )
+            return await next_handler(event)
         if (
             req.package_id in ("", PKG)
             and req.instance_key in ("", SLOTS[req.slot_id])
@@ -4013,8 +4333,11 @@ class Research:
                 controls = composer_controls(dict(mode="tree", idea_live=dict(token=token)))
                 return await next_handler(Event(event.event_type, replace(req, root=controls)))
         state = unpack(await recovery.get(ops, STATE))
-        if (req.target.slot_id == PANEL and req.target.instance_key != "reader"
-                and state.get("picker") == "carry"):
+        notebook_panel = (
+            req.target.slot_id == PANEL
+            and req.target.instance_key not in ("reader", "evolve")
+        )
+        if notebook_panel and state.get("picker") == "carry":
             msg = await continuity.perform(ops, state, "list")
             if not state.get("carry_note") or not state.get("shelf"):
                 state["carry_note"] = msg
@@ -4030,8 +4353,7 @@ class Research:
                     replace(req, root=reply_view(state, req.target.instance_key, entries, audits)),
                 )
             )
-        if (req.target.slot_id == PANEL and req.target.instance_key != "reader"
-                and state.get("page") == "tools"):
+        if notebook_panel and state.get("page") == "tools":
             from . import memory
             pref = await recovery.get(ops, graph_setting(ops))
             state["_graph_off"] = pref.exists and pref.value.get("disabled")
@@ -4040,6 +4362,7 @@ class Research:
                     check[1] == lab.digest(json.dumps(memory.snapshot(state), sort_keys=True))):
                 state["_graph_result"] = check[2]
         url = files = preview = fresh = None
+        evolve_panel = False
         if req.target.instance_key == "reader":
             key = (ops.session_context.metadata.get("user_id", ""), req.target.key)
             old = self.drawings.get(key)
@@ -4232,8 +4555,11 @@ class Research:
             )
         else:
             body = None
+        chart_url = tree_url = None
+        visual_assets = []
         if req.target.slot_id == PANEL and body is None:
-            page = state.get("page", "tree")
+            evolve_panel = req.target.instance_key == "evolve"
+            page = "evolve" if evolve_panel else state.get("page", "tree")
             if page == "tools" and state.get("picker") != "carry":
                 state = dict(state, _expert_status=await setup_sd.current_experts())
             if page == "preview":
@@ -4243,6 +4569,50 @@ class Research:
                 if state.get("file") and not structures.supported(state["file"]):
                     preview = await ops.session.read_file(path=state["file"])
             run = state["branches"][state["active"]].get("run", {})
+            if page == "evolve" and isinstance(state.get("design"), dict):
+                for suffix, builder in (
+                    ("evolve-chart", diagram.evolve_chart_svg),
+                    ("evolve-tree", diagram.evolve_tree_svg),
+                ):
+                    try:
+                        drawing = builder(state["design"])
+                    except Exception:
+                        logging.getLogger(__name__).exception(
+                            "SD Evolve drawing unavailable"
+                        )
+                        continue
+                    if not drawing:
+                        continue
+                    asset_key = (
+                        ops.session_context.metadata.get("user_id", ""),
+                        req.target.key + ":" + suffix,
+                    )
+                    old_asset = self.drawings.get(asset_key)
+                    digest = lab.digest(drawing)
+                    asset_url = asset_fresh = None
+                    if old_asset and old_asset[0] == digest:
+                        asset_url = old_asset[1]
+                    else:
+                        try:
+                            asset_url, asset_fresh = await diagram.publish(
+                                ops, drawing, suffix + ".svg"
+                            )
+                        except (OSError, ValueError, PermissionError, RuntimeError):
+                            logging.getLogger(__name__).exception(
+                                "SD Evolve drawing unavailable"
+                            )
+                            continue
+                    visual_assets.append(dict(
+                        key=asset_key,
+                        fingerprint=digest,
+                        url=asset_url,
+                        fresh=asset_fresh,
+                        old=old_asset,
+                    ))
+                    if suffix == "evolve-chart":
+                        chart_url = asset_url
+                    else:
+                        tree_url = asset_url
             if page == "tree":
                 key = (ops.session_context.metadata.get("user_id", ""), req.target.key)
                 old = self.drawings.get(key)
@@ -4269,22 +4639,51 @@ class Research:
                             "SD tree rendering unavailable"
                         )
         try:
+            shown = dict(state, page="evolve") if evolve_panel else state
             req = replace(
-                req, root=body or view(req.target.slot_id, state, url, files, preview)
+                req,
+                root=body
+                or view(
+                    req.target.slot_id,
+                    shown,
+                    url,
+                    files,
+                    preview,
+                    standalone=evolve_panel,
+                    chart_url=chart_url,
+                    tree_url=tree_url,
+                ),
             )
             result = await next_handler(Event(event.event_type, req))
-            if fresh and result.status == "delivered":
-                self.drawings[key] = (fingerprint, url, fresh)
-                fresh = None
-                if old:
-                    await ops.ui.release_resources(old[2])
+            if result.status == "delivered":
+                if fresh:
+                    self.drawings[key] = (fingerprint, url, fresh)
+                    fresh = None
+                    if old:
+                        await ops.ui.release_resources(old[2])
+                for asset in visual_assets:
+                    if asset["fresh"]:
+                        self.drawings[asset["key"]] = (
+                            asset["fingerprint"], asset["url"], asset["fresh"]
+                        )
+                        asset["fresh"] = None
+                        if asset["old"]:
+                            await ops.ui.release_resources(asset["old"][2])
             return result
         finally:
             if fresh:
                 await ops.ui.release_resources(fresh)
+            for asset in visual_assets:
+                if asset["fresh"]:
+                    await ops.ui.release_resources(asset["fresh"])
 
     async def repaint(self, ops, d):
-        targets = [(BAR, "mode"), (PANEL, "notebook")]
+        targets = [
+            (ABOVE, "evolveTask"),
+            (BAR, "mode"),
+            (PANEL, "notebook"),
+            (PANEL, "evolve"),
+        ]
         if d.get("request"):
             targets.append((AFTER, d["request"]))
         await self.render_targets(ops, targets)
@@ -4393,6 +4792,8 @@ class Research:
                     if error:
                         live.pop("pendingModel", None)
                         live.update(status="failed", error=error, interruption=interruption)
+                        from . import evolve_memory
+                        evolve_memory.on_run_finished(live, status="failed")
                     elif job:
                         experiment.save(state, live, job)
                     elif n:
@@ -6074,9 +6475,10 @@ class Research:
                 previous_request = d.get("request")
                 state.pop("checkpoints", None)
                 d.pop("migrated", None)
-                # Locally completed turns may have no native message anchor.
-                # Keep their controls in the composer across refresh and retry.
-                d["request"] = None if data.get("local_reply") else data["request_id"]
+                # Attach live checkpoints to the reply slot above the composer,
+                # including turns answered locally by the extension.
+                d["request"] = message_anchor(data) or data.get("request_id")
+                d["checkpointSurface"] = "above" if data.get("local_reply") else "flow"
                 d.pop("summary", None)
                 if (
                     d["kind"] == "text"

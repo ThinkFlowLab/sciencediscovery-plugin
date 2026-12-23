@@ -1,0 +1,7 @@
+2026-12-21 21:01:23 | common | default_trace_id | INFO | Registered connector pool type: default
+2026-12-21 21:01:23 | common | default_trace_id | INFO | Registered connector pool type: httpx
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.086s
+
+OK

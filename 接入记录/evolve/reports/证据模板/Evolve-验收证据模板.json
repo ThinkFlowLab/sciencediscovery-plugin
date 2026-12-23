@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "feature": "Evolve",
+  "versions": {
+    "upstreamSD": "3847d728a",
+    "pluginBranch": "feat/evolve-parity",
+    "pluginBase": "bc1e375",
+    "pluginCommits": ["6d90924", "a1caf1e", "38c98cc", "120b6fc", "bbac60a"],
+    "pluginVersion": "0.9.244",
+    "workSwarm": "v0.2.11.beta1"
+  },
+  "artifact": {
+    "file": "ScienceDiscovery-0.9.244.zip",
+    "sha256": "5bd7d7315f9ebca8f103248731fa27c6bf8d03ff985d343e62b6b745df28bc9f",
+    "bytes": 3112520
+  },
+  "environment": {
+    "os": "待填写（例如 Linux / Windows WSL2 / macOS）",
+    "hostUrl": "http://localhost:5173",
+    "sessionId": "",
+    "model": "",
+    "executedAt": "",
+    "executedBy": "",
+    "installedVersionVerifiedScreenshot": "01-扩展详情版本号.png"
+  },
+  "cases": [
+    {
+      "id": "E2E-EVOLVE-01",
+      "title": "创建 Evolve、Checkpoint 交互与 Diff 对比",
+      "status": "待验证",
+      "allowedStatus": ["通过", "已开发，真机未验证", "已开发，有缺陷", "已开发，界面入口未做", "等宿主开放接口", "待验证"],
+      "steps": ["创建 /evolve-design 小预算任务", "修改检查点分支参数并确认", "查看看板分数曲线、候选列表、源码 Diff", "刷新后复查"],
+      "expected": "检查点修改反馈到后端；分数曲线/候选列表/Diff 可见；刷新后保留",
+      "evidence": [
+        {"file": "03-EVOLVE-01-检查点确认.png", "hint": "确认按钮文本与步骤号"},
+        {"file": "04-EVOLVE-01-看板分数曲线.png", "hint": "ScoreChart 曲线"},
+        {"file": "05-EVOLVE-01-候选列表.png", "hint": "基线与新候选及复评分"},
+        {"file": "06-EVOLVE-01-源码Diff.png", "hint": "相对父候选的增删行"},
+        {"file": "07-EVOLVE-01-刷新后保留.png", "hint": "刷新后仍可见"}
+      ],
+      "observations": "",
+      "defectNote": "",
+      "hostDependency": "既有 WebUI 槽位/渲染；Session 轨迹接入需 R1（非本用例必过项）"
+    },
+    {
+      "id": "E2E-EVOLVE-02",
+      "title": "无暂停停止与失败卡重试",
+      "status": "待验证",
+      "steps": ["小预算运行中点击停止实验", "检查已评估候选保留", "制造失败并修复后从失败卡重试"],
+      "expected": "停止保留已评估候选；重试保留已保存目标并重新确认",
+      "evidence": [
+        {"file": "08-EVOLVE-02-停止后候选保留.png", "hint": "已取消状态与候选数"},
+        {"file": "09-EVOLVE-02-失败卡.png", "hint": "失败原因与重新验证按钮"},
+        {"file": "10-EVOLVE-02-重试检查点.png", "hint": "重试后目标/预算保留"},
+        {"file": "11-c5-丢失扩展提示.png", "hint": "丢失扩展数量与原因（若可构造）"},
+        {"file": "12-c1-算法菜单.png", "hint": "搜索算法菜单"},
+        {"file": "13-c1-未知算法拒绝.png", "hint": "明确未知算法错误"}
+      ],
+      "observations": "",
+      "defectNote": "",
+      "hostDependency": "无"
+    },
+    {
+      "id": "E2E-EVOLVE-03",
+      "title": "安装版运行时门槛与修复",
+      "status": "待验证",
+      "steps": ["停用/断开 sdresearch 后尝试创建", "查看拦截提示", "恢复服务/重新自检", "提交小预算任务"],
+      "expected": "未就绪拦截并给出可操作提示；修复后可提交小预算任务",
+      "evidence": [
+        {"file": "14-EVOLVE-03-未就绪拦截.png", "hint": "错误提示文案"},
+        {"file": "15-EVOLVE-03-修复后自检.png", "hint": "工具与资源自检就绪"},
+        {"file": "16-EVOLVE-03-小预算任务.png", "hint": "创建成功的检查点"}
+      ],
+      "observations": "",
+      "defectNote": "",
+      "hostDependency": "无新增接口；使用宿主 MCP 管理/重连"
+    },
+    {
+      "id": "E2E-EVOLVE-04",
+      "title": "演化任务结果流断线重连",
+      "status": "待验证",
+      "steps": ["启动小预算搜索", "运行中注入一次 MCP/WebSocket 连接中断", "观察自动重连与事件续传", "检查候选/曲线无重复且补齐"],
+      "expected": "断线恢复后候选与曲线补齐且无重复；重连耗尽明确失败",
+      "evidence": [
+        {"file": "17-EVOLVE-04-断线前.png", "hint": "断线前候选与序号"},
+        {"file": "18-EVOLVE-04-重连补齐.png", "hint": "重连后无重复候选"},
+        {"file": "19-EVOLVE-04-最终状态.png", "hint": "完成/失败终态"}
+      ],
+      "observations": "",
+      "defectNote": "",
+      "hostDependency": "插件内断线续传已实现；跨宿主重启持久后台任务需 R4"
+    },
+    {
+      "id": "E2E-USAGE-01",
+      "title": "会话单轮用量与设置用量对账",
+      "status": "待验证",
+      "steps": ["完成一轮对话并记录单轮用量", "打开设置用量看今日增量", "核对一致性与未知/零/子任务/跨天边界"],
+      "expected": "单轮用量与今日增量对账一致；未知、零、子任务、跨天不混淆",
+      "evidence": [
+        {"file": "20-USAGE-01-单轮用量.png", "hint": "单轮用量明细"},
+        {"file": "21-USAGE-01-设置今日增量.png", "hint": "今日用量统计"},
+        {"file": "22-USAGE-01-边界.png", "hint": "未知/零/跨天边界"}
+      ],
+      "observations": "",
+      "defectNote": "",
+      "hostDependency": "R5：宿主能力验证；插件无独立逐轮用量 UI/完整日聚合 Ops"
+    },
+    {
+      "id": "E2E-TRAJ-01",
+      "title": "对话轨迹视图与导出",
+      "status": "待验证",
+      "steps": ["打开轨迹视图并切换同一 Run 时间线", "导出 NDJSON 并校验非空可解析", "切回对话", "记录插件事件是否进入轨迹"],
+      "expected": "时间线可见；导出 NDJSON 非空；切回对话正常；插件事件接入需 R1",
+      "evidence": [
+        {"file": "23-TRAJ-01-时间线.png", "hint": "同一 Run 时间线"},
+        {"file": "24-TRAJ-01-导出文件信息.png", "hint": "导出文件名/大小"},
+        {"file": "25-TRAJ-01-切回对话.png", "hint": "切回对话正常"}
+      ],
+      "observations": "",
+      "defectNote": "",
+      "hostDependency": "R1：系统插件无 trajectory Ops/事件；trajectory_ui 默认关闭"
+    },
+    {
+      "id": "PLG-EVOLVE-MEM-01",
+      "title": "Evolve 记忆插件",
+      "status": "待验证",
+      "steps": ["检查默认关闭", "开启 task-A 并运行一次", "同任务再运行观察摘要复用与上限", "task-B 隔离", "检查科学记忆分离", "清除/禁用后不再使用"],
+      "expected": "按任务开关隔离；摘要≤上限；异常不影响搜索；与科学记忆分离；清除后不再使用",
+      "evidence": [
+        {"file": "26-MEM-01-开关关闭.png", "hint": "任务记忆默认关闭"},
+        {"file": "27-MEM-01-任务A运行后摘要.png", "hint": "已记录 1 条与字数"},
+        {"file": "28-MEM-01-任务B隔离.png", "hint": "任务B记录 0 条"},
+        {"file": "29-MEM-01-清除后.png", "hint": "清除后记录归零"},
+        {"file": "30-MEM-01-记忆目录.png", "hint": "evolve-memory 独立目录权限"},
+        {"file": "31-MEM-01-科学记忆分离.png", "hint": "科学记忆图谱不含摘要"}
+      ],
+      "observations": "",
+      "defectNote": "",
+      "hostDependency": "无"
+    },
+    {
+      "id": "PLG-EVOLVE-ALG-01",
+      "title": "Evolve 算法插件",
+      "status": "待验证",
+      "steps": ["默认 PUCT 与 OpenEvolve 回归", "未知算法在命令/工具/engine_status 明确拒绝且不启动", "独立模块注册新算法并被任务选中"],
+      "expected": "新算法可独立注册选中；默认行为不变；未知算法明确拒绝",
+      "evidence": [
+        {"file": "32-ALG-01-算法菜单.png", "hint": "已注册算法列表"},
+        {"file": "33-ALG-01-PUCT运行.png", "hint": "PUCT 标签与预算"},
+        {"file": "34-ALG-01-OpenEvolve运行.png", "hint": "OpenEvolve 标签与预算"},
+        {"file": "35-ALG-01-未知算法拒绝.png", "hint": "未知算法错误提示"},
+        {"file": "36-ALG-01-新算法单测日志.png", "hint": "自注册新算法单测输出"}
+      ],
+      "observations": "",
+      "defectNote": "",
+      "hostDependency": "无"
+    }
+  ]
+}

@@ -95,7 +95,7 @@ def search(data, complete, cancel):
         ],
     )
     card["hash"] = "sha256:" + lab.digest(json.dumps(card, sort_keys=True))
-    algorithm = "openevolve" if data["method"] == "open" else "puct"
+    algorithm = data.get("algorithm") or ("openevolve" if data["method"] == "open" else "puct")
     # The two handles are local route identifiers. Only the injected completion factory sees them.
     spec = RunSpec(
         search_id=rid,
@@ -103,7 +103,7 @@ def search(data, complete, cancel):
         expansions=data["rounds"],
         scorecard=card,
         scorecard_hash=card["hash"],
-        statement=data["objective"],
+        statement=data["objective"] + (("\n\n" + data["memory"]) if data.get("memory") else ""),
         rubric=rubric,
         source_material=source,
         baseline_code=data["seed"],

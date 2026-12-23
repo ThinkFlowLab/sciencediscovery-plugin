@@ -6,11 +6,18 @@ from types import SimpleNamespace
 from typing import Any
 from mcp.server.fastmcp import FastMCP
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from research import engines, experiment, ideas, memory, programs, setup_sd
+try:
+    from . import engines, experiment, ideas, memory, programs, setup_sd
+except ImportError:  # executed as a script inside the installed research package
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from research import engines, experiment, ideas, memory, programs, setup_sd
 
 SERVER = FastMCP("sdresearch")
 jobs = {}
+finished_jobs = {}
+_MAX_EVENT_BUFFER = 4096
+_FINISHED_TTL_SECONDS = 900.0
+_MAX_FINISHED_JOBS = 16
 
 
 def consume(ticket, kind):
@@ -35,8 +42,24 @@ class Run:
         self.pending = {}
         self.workers = 1
         self.progress = []
+        self.events = []
+        self.seq = 0
         self.pulse = asyncio.Event()
         self.last = time.monotonic()
+
+    def push(self, item, *, replace=False):
+        """Append one sequenced progress record for reconnects and UI."""
+        self.seq += 1
+        record = dict(item)
+        record["seq"] = self.seq
+        self.events.append(record)
+        if len(self.events) > _MAX_EVENT_BUFFER:
+            del self.events[:-_MAX_EVENT_BUFFER]
+        if replace:
+            self.progress = [record]
+        else:
+            self.progress.append(record)
+        self.pulse.set()
 
     async def invoke(self, messages):
         if self.stop.is_set():
@@ -75,8 +98,7 @@ class Run:
                         # a potentially long model response. No credentials in the record.
                         if s.get("batch"):
                             item["checkpoint"] = ideas.partial(s, calls)
-                        self.progress[:] = [item]
-                        self.pulse.set()
+                        self.push(item, replace=True)
 
                     calls = await ideas.run(state, self, notify, self.stop)
                     state["runtimeVersion"] = engines.VERSION
@@ -86,8 +108,7 @@ class Run:
                     item = {k: v for k, v in n.items() if k != "text"}
                     if plan["kind"] == "program" and n.get("index") and n.get("text"):
                         item["programSource"] = n["text"]
-                    self.progress.append(item)
-                    self.pulse.set()
+                    self.push(item)
 
                 plan = data["plan"]
                 blocks = data.get("blocks")
@@ -133,6 +154,8 @@ async def engine_status(algorithm: str = "puct") -> dict[str, Any]:
             await asyncio.to_thread(engines.load, algorithm)
     except ModuleNotFoundError as exc:
         return dict(version=engines.VERSION, error=engines.diagnosis(exc))
+    except ValueError as exc:
+        return dict(version=engines.VERSION, algorithm=algorithm, ready=False, error=str(exc))
     return dict(version=engines.VERSION, algorithm=algorithm, ready=True)
 
 
@@ -162,7 +185,10 @@ async def evolve_probe(ticket: str) -> dict[str, Any]:
 @SERVER.tool()
 async def python_run(ticket: str) -> dict[str, Any]:
     """Run a user-confirmed numeric calculation in an isolated child."""
-    from research import computation
+    try:
+        from . import computation
+    except ImportError:
+        from research import computation
 
     payload = consume(ticket, "python_run")
     try:
@@ -179,12 +205,37 @@ async def memory_graph(ticket: str) -> dict[str, Any]:
     return dict(result, runtimeVersion=engines.VERSION)
 
 
+def _store_finished(job, core, events):
+    now = time.monotonic()
+    for key in [k for k, value in finished_jobs.items() if value[0] <= now]:
+        finished_jobs.pop(key, None)
+    while len(finished_jobs) >= _MAX_FINISHED_JOBS:
+        finished_jobs.pop(next(iter(finished_jobs)), None)
+    finished_jobs[job] = (now + _FINISHED_TTL_SECONDS, dict(core), list(events))
+
+
 @SERVER.tool()
 async def task_step(
-    job: str, replies: dict[str, Any] | None = None, cancel: bool = False
+    job: str, replies: dict[str, Any] | None = None, cancel: bool = False,
+    since: int | None = None,
 ) -> dict[str, Any]:
-    """Poll progress, supply outstanding host model answers, or cancel the job."""
-    run = jobs[job]
+    """Poll progress, supply outstanding host model answers, or cancel the job.
+
+    ``since`` asks for records with a larger sequence number; omitting it keeps
+    the legacy drain-once behaviour for older callers.
+    """
+    if since is not None and (isinstance(since, bool) or not isinstance(since, int) or since < 0):
+        return dict(status="failed", progress=[], error="无效的事件序号。")
+    run = jobs.get(job)
+    if run is None:
+        cached = finished_jobs.get(job)
+        if cached and cached[0] > time.monotonic():
+            core, events = cached[1], cached[2]
+            progress = [e for e in events if e["seq"] > since] if since is not None else []
+            return dict(core, progress=progress)
+        finished_jobs.pop(job, None)
+        return dict(status="failed", progress=[],
+                    error="任务已过期或服务已重启，未收到最终结果。")
     run.last = time.monotonic()
     if cancel:
         run.stop.set()
@@ -210,23 +261,31 @@ async def task_step(
             except TimeoutError:
                 break
     run.pulse.clear()
-    progress, run.progress = run.progress, []
+    legacy, run.progress = run.progress, []
+    if since is not None:
+        progress = [e for e in run.events if e["seq"] > since]
+    else:
+        progress = legacy
     if run.task.done():
         jobs.pop(job, None)
-        run.reaper.cancel()
+        reaper = getattr(run, "reaper", None)
+        if reaper is not None:
+            reaper.cancel()
         try:
-            return dict(status="done", result=run.task.result(), progress=progress)
+            core = dict(status="done", result=run.task.result())
         except ModuleNotFoundError as exc:
-            return dict(status="failed", progress=progress, error=engines.diagnosis(exc))
+            core = dict(status="failed", error=engines.diagnosis(exc))
         except programs.ExperimentError as exc:
-            return dict(status="failed", progress=progress, error=str(exc))
+            core = dict(status="failed", error=str(exc))
         except (Exception, asyncio.CancelledError) as exc:
-            return dict(
-                status="failed", progress=progress,
+            core = dict(
+                status="failed",
                 error="任务已停止"
                 if run.stop.is_set()
                 else "SD 执行失败 · " + type(exc).__name__,
             )
+        _store_finished(job, core, run.events)
+        return dict(core, progress=progress)
     return dict(
         status="running",
         progress=progress,

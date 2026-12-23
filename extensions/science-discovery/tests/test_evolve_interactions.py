@@ -81,7 +81,7 @@ class Interactions(unittest.IsolatedAsyncioTestCase):
         for step in (1, 2, 3):
             self.plan["step"] = step
             button = ui.confirm_experiment(self.plan)
-            self.assertEqual(button.props.get("openPanel"), "notebook" if step == 2 else None)
+            self.assertEqual(button.props.get("openPanel"), "evolve" if step == 2 else None)
             self.assertEqual(button.props["value"], ("确认，继续", "核对预算", "确认并启动")[step - 1])
             self.assertEqual(button.events["ui.click"]["id"], "ed_yes_" + ui.checkpoint_token(self.plan))
         self.plan.update(step=4, status="failed")

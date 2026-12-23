@@ -1,0 +1,20 @@
+2026-12-21 20:57:37 | common | default_trace_id | INFO | Registered connector pool type: default
+2026-12-21 20:57:37 | common | default_trace_id | INFO | Registered connector pool type: httpx
+E
+======================================================================
+ERROR: test_evolve_algorithms (unittest.loader._FailedTest.test_evolve_algorithms)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_evolve_algorithms
+Traceback (most recent call last):
+  File "/home/administrator/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/tests/test_evolve_algorithms.py", line 11, in <module>
+    from package.plugins.research import (
+ImportError: cannot import name 'evolve_algorithms' from 'package.plugins.research' (/home/administrator/workspace/agent/dev/sciencediscovery-plugin-worktrees/evolve/extensions/science-discovery/package/plugins/research/__init__.py)
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

@@ -3,7 +3,7 @@
   "package_type": "extension",
   "package": {
     "id": "science.discovery.research",
-    "version": "0.9.244",
+    "version": "0.9.245",
     "domain": "agentserver"
   },
   "display": {
@@ -34,10 +34,30 @@
       },
       {
         "type": "web.slot.contribution",
+        "id": "evolveTask",
+        "slot": "conversation.input.above",
+        "instanceKey": "evolveTask",
+        "order": 10,
+        "renderer": {
+          "kind": "webui-tree"
+        }
+      },
+      {
+        "type": "web.slot.contribution",
         "id": "notebook",
         "slot": "conversation.panel.right",
         "instanceKey": "notebook",
         "order": 10,
+        "renderer": {
+          "kind": "webui-tree"
+        }
+      },
+      {
+        "type": "web.slot.contribution",
+        "id": "evolve",
+        "slot": "conversation.panel.right",
+        "instanceKey": "evolve",
+        "order": 15,
         "renderer": {
           "kind": "webui-tree"
         }

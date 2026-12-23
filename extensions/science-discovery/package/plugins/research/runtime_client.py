@@ -329,128 +329,182 @@ async def run(kind, payload, model, emit, stop):
         raise
 
 
+RECONNECT_ATTEMPTS = 3
+RECONNECT_DELAY_SECONDS = 2.0
+
+
+def _reconnectable(exc):
+    if isinstance(exc, (ConnectionError, OSError)):
+        return True
+    try:
+        from websockets.exceptions import ConnectionClosed
+    except ImportError:
+        return False
+    return isinstance(exc, ConnectionClosed)
+
+
 async def run_job(kind, payload, model, emit, stop):
-    async with transport(kind, payload) as rpc:
-        key = (await submit(rpc, kind, payload))["job"]
-        replies = {}
-        finished = False
-        calls = 0
+    channel = transport(kind, payload)
+    rpc = await channel.__aenter__()
+    key = None
+    replies = {}
+    finished = False
+    calls = 0
+    last_seq = 0
+    reconnects = 0
+    use_seq = kind == "evolve_run"
 
-        plan = payload.get("plan", {})
-        track = kind == "evolve_run" and plan.get("kind") == "program" and not plan.get("local")
-        limits = programs.budget(plan)
-        accounted = 0
-        reported = 0
-        exhausted = False
-        reservation = None
-        workers = plan.get("workers", 1) if track else 1
-        peak = 0
+    plan = payload.get("plan", {})
+    track = kind == "evolve_run" and plan.get("kind") == "program" and not plan.get("local")
+    limits = programs.budget(plan)
+    accounted = 0
+    reported = 0
+    exhausted = False
+    reservation = None
+    workers = plan.get("workers", 1) if track else 1
+    peak = 0
 
-        async def answer(ref, msgs):
-            reply = await model_answer(
-                model, msgs, limits["modelTimeoutSeconds"],
-                streaming=track and plan.get("extended") is True,
-            )
-            if track and "content" in reply:
-                try:
-                    programs.program_reply(reply["content"])
-                except programs.OversizedCandidate:
-                    reply = dict(oversized=True, tokens=reply.get("tokens"))
-            return ref, reply
-
+    async def reopen():
+        nonlocal channel, rpc
         try:
-            while True:
-                out = await call(
-                    rpc, "task_step", job=key, replies=replies, cancel=stop.is_set()
-                )
-                if out.get("status") == "done":
-                    finished = True
-                    final = out.get("result")
-                    if kind == "idea_tree_run" and isinstance(final, dict):
-                        final = final.get("record")
-                    stamp_result(rpc, final)
-                for record in out.get("progress", []):
-                    await emit(record)
-                if out["status"] == "failed":
-                    finished = True
-                    raise programs.ExperimentError(out.get("error") or "科研任务未完成。")
-                if out["status"] == "done":
-                    if track:
-                        if exhausted and out["result"].get("stop") != "budget_exhausted":
-                            raise programs.ExperimentError("剩余预算不足，科研服务未确认预算停止状态。")
-                        out["result"].update(modelTokens=reported, budget=limits)
-                        if reservation is not None:
-                            out["result"]["blockedReservation"] = reservation
-                        if workers > 1:
-                            out["result"]["peakRequestBatch"] = peak
-                    return out["result"]
-                asks = out.get("requests", {})
-                calls += len(asks)
-                cap = (
-                    48
-                    if kind == "idea_tree_run"
-                    else 40 - sum(row["calls"] for row in plan.get("priorProbes", []))
-                    if payload["plan"]["kind"] == "text"
-                    else payload["plan"]["rounds"]
-                )
-                if calls > cap:
-                    raise programs.ExperimentError(f"本轮已达 {cap} 次模型请求上限，未提交额外请求。")
-                replies = {}
-                if asks and not stop.is_set():
-                    if kind == "evolve_run" and plan.get("kind") == "text":
-                        await emit(dict(requestPhase="blind", requestNumber=calls))
-                        if stop.is_set():
-                            continue
-                    if track:
-                        # Reserve a full output before another request. Unknown usage
-                        # consumes the reservation but must never become a measurement.
-                        # Even if MCP splits one wave across polls, reserve all
-                        # remaining parallel slots before launching its first call.
-                        slots = max(len(asks), workers - (calls - len(asks)) % workers)
-                        if exhausted or accounted + slots * limits["maxTokensPerCall"] > limits["maxTokens"]:
-                            # Return a typed refusal via the existing pending request.
-                            # Only the engine can select and test the best scored node.
-                            if not exhausted:
-                                reservation = dict(
-                                    slots=slots,
-                                    perCall=limits["maxTokensPerCall"],
-                                    required=slots * limits["maxTokensPerCall"],
-                                    remaining=max(0, limits["maxTokens"] - accounted),
-                                )
-                            exhausted = True
-                            replies = {k: {"budgetExhausted": True} for k in asks}
-                            continue
-                        peak = max(peak, len(asks))
-                        batch = {"batchSize": len(asks)} if len(asks) > 1 else {}
-                        await emit(dict(requestPhase="model", requestNumber=calls, **batch))
-                        if stop.is_set():
-                            continue
-                    tasks = [asyncio.create_task(answer(k, v)) for k, v in asks.items()]
-                    try:
-                        while not stop.is_set() and not all(t.done() for t in tasks):
-                            await asyncio.wait(
-                                tasks, timeout=0.18, return_when=asyncio.ALL_COMPLETED
-                            )
-                        if not stop.is_set():
-                            replies = dict(await asyncio.gather(*tasks))
-                            if track and not stop.is_set():
-                                for reply in replies.values():
-                                    used = reply.get("tokens")
-                                    accounted += used or limits["maxTokensPerCall"]
-                                    reported = reported + used if reported is not None and used else None
-                                await emit(dict(requestPhase="returned", requestNumber=calls,
-                                                modelTokens=reported, **batch))
-                    finally:
-                        for task in tasks:
-                            if not task.done():
-                                task.cancel()
-                        await asyncio.gather(*tasks, return_exceptions=True)
-        finally:
-            if not finished:
+            await channel.__aexit__(None, None, None)
+        except Exception:
+            pass
+        channel = transport(kind, payload)
+        rpc = await channel.__aenter__()
+
+    async def answer(ref, msgs):
+        reply = await model_answer(
+            model, msgs, limits["modelTimeoutSeconds"],
+            streaming=track and plan.get("extended") is True,
+        )
+        if track and "content" in reply:
+            try:
+                programs.program_reply(reply["content"])
+            except programs.OversizedCandidate:
+                reply = dict(oversized=True, tokens=reply.get("tokens"))
+        return ref, reply
+
+    try:
+        key = (await submit(rpc, kind, payload))["job"]
+        while True:
+            try:
+                kwargs = dict(job=key, replies=replies, cancel=stop.is_set())
+                if use_seq:
+                    kwargs["since"] = last_seq
+                out = await call(rpc, "task_step", **kwargs)
+            except Exception as exc:
+                if stop.is_set() or not _reconnectable(exc):
+                    raise
+                if reconnects >= RECONNECT_ATTEMPTS:
+                    raise programs.SearchDisconnected(
+                        "与科研服务的连接已断开，重连 3 次失败，未收到最终结果。请核对服务状态后重试。"
+                    ) from None
+                reconnects += 1
+                if RECONNECT_DELAY_SECONDS:
+                    await asyncio.sleep(RECONNECT_DELAY_SECONDS)
                 try:
-                    await call(rpc, "task_step", job=key, cancel=True)
+                    await reopen()
                 except Exception:
-                    pass
+                    continue
+                continue
+            if out.get("status") == "done":
+                finished = True
+                final = out.get("result")
+                if kind == "idea_tree_run" and isinstance(final, dict):
+                    final = final.get("record")
+                stamp_result(rpc, final)
+            for record in out.get("progress", []):
+                seq = record.get("seq") if isinstance(record, dict) else None
+                if use_seq and isinstance(seq, int) and not isinstance(seq, bool):
+                    if seq <= last_seq:
+                        continue
+                    last_seq = seq
+                await emit(record)
+            if out["status"] == "failed":
+                finished = True
+                raise programs.ExperimentError(out.get("error") or "科研任务未完成。")
+            if out["status"] == "done":
+                if track:
+                    if exhausted and out["result"].get("stop") != "budget_exhausted":
+                        raise programs.ExperimentError("剩余预算不足，科研服务未确认预算停止状态。")
+                    out["result"].update(modelTokens=reported, budget=limits)
+                    if reservation is not None:
+                        out["result"]["blockedReservation"] = reservation
+                    if workers > 1:
+                        out["result"]["peakRequestBatch"] = peak
+                return out["result"]
+            asks = out.get("requests", {})
+            calls += len(asks)
+            cap = (
+                48
+                if kind == "idea_tree_run"
+                else 40 - sum(row["calls"] for row in plan.get("priorProbes", []))
+                if payload["plan"]["kind"] == "text"
+                else payload["plan"]["rounds"]
+            )
+            if calls > cap:
+                raise programs.ExperimentError(f"本轮已达 {cap} 次模型请求上限，未提交额外请求。")
+            replies = {}
+            if asks and not stop.is_set():
+                if kind == "evolve_run" and plan.get("kind") == "text":
+                    await emit(dict(requestPhase="blind", requestNumber=calls))
+                    if stop.is_set():
+                        continue
+                if track:
+                    # Reserve a full output before another request. Unknown usage
+                    # consumes the reservation but must never become a measurement.
+                    # Even if MCP splits one wave across polls, reserve all
+                    # remaining parallel slots before launching its first call.
+                    slots = max(len(asks), workers - (calls - len(asks)) % workers)
+                    if exhausted or accounted + slots * limits["maxTokensPerCall"] > limits["maxTokens"]:
+                        # Return a typed refusal via the existing pending request.
+                        # Only the engine can select and test the best scored node.
+                        if not exhausted:
+                            reservation = dict(
+                                slots=slots,
+                                perCall=limits["maxTokensPerCall"],
+                                required=slots * limits["maxTokensPerCall"],
+                                remaining=max(0, limits["maxTokens"] - accounted),
+                            )
+                        exhausted = True
+                        replies = {k: {"budgetExhausted": True} for k in asks}
+                        continue
+                    peak = max(peak, len(asks))
+                    batch = {"batchSize": len(asks)} if len(asks) > 1 else {}
+                    await emit(dict(requestPhase="model", requestNumber=calls, **batch))
+                    if stop.is_set():
+                        continue
+                tasks = [asyncio.create_task(answer(k, v)) for k, v in asks.items()]
+                try:
+                    while not stop.is_set() and not all(t.done() for t in tasks):
+                        await asyncio.wait(
+                            tasks, timeout=0.18, return_when=asyncio.ALL_COMPLETED
+                        )
+                    if not stop.is_set():
+                        replies = dict(await asyncio.gather(*tasks))
+                        if track and not stop.is_set():
+                            for reply in replies.values():
+                                used = reply.get("tokens")
+                                accounted += used or limits["maxTokensPerCall"]
+                                reported = reported + used if reported is not None and used else None
+                            await emit(dict(requestPhase="returned", requestNumber=calls,
+                                            modelTokens=reported, **batch))
+                finally:
+                    for task in tasks:
+                        if not task.done():
+                            task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+    finally:
+        if not finished and key is not None:
+            try:
+                await call(rpc, "task_step", job=key, cancel=True)
+            except Exception:
+                pass
+        try:
+            await channel.__aexit__(None, None, None)
+        except Exception:
+            pass
 
 
 class BlindModels:

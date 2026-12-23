@@ -2,7 +2,7 @@
 
 import asyncio, json, math, re, tempfile, threading, uuid
 from pathlib import Path, PurePosixPath
-from . import lab
+from . import lab, evolve_algorithms as algorithms, evolve_memory
 
 
 class ExperimentError(ValueError):
@@ -77,7 +77,7 @@ def budget(d):
     if type(total) is not int or not 1 <= total <= RUN_TOKENS:
         raise ExperimentError("程序实验总预算应为 1 至 600,000 token 的整数。")
     return dict(
-        maxTokensPerCall=EXTENDED[d["algorithm"]] if extended else 16_000,
+        maxTokensPerCall=algorithms.tokens(d.get("algorithm", "puct"), extended=extended),
         modelTimeoutSeconds=900 if extended else 120,
         timeoutSeconds=7200 if extended or (d.get("generation") and not d.get("local")) else 1200,
         maxTokens=total,
@@ -779,6 +779,8 @@ def run(d, data, generate, publish, cancel):
     allocation = threading.Lock()
     oversized = 0
 
+    memory_block = evolve_memory.prompt_block(evolve_memory.load_summary(d))
+
     def factory(spec, sink, stop):
         def mutate(prompt, *args, **kwargs):
             nonlocal count, oversized
@@ -809,6 +811,8 @@ def run(d, data, generate, publish, cancel):
                     "上次输出被截断。本轮仅对父候选作一个小改动，保留全部必要接口。"
                     "不展开推导或穷举，只返回完整可运行代码，不附解释。"
                 )
+            if memory_block:
+                instruction += "\n" + memory_block
             try:
                 return program_reply(generate(prompt, instruction))
             except OversizedCandidate:
@@ -935,16 +939,18 @@ def run(d, data, generate, publish, cancel):
         except ExperimentError as exc:
             stage = "基线" if not n else f"优选 #{n}"
             raise ExperimentError(f"{stage} 独立测试失败。{exc}") from None
-    return dict(
+    job = dict(
         **import_rules(d),
         **({"importRejections": [rejected[key] for key in sorted(rejected)]} if rejected else {}),
         **({"oversizedReplies": oversized} if oversized else {}),
         **split_rules(d), engineEvents=events,
         **({"unscoredSources": unscored} if unscored else {}),
+        **({"droppedExpansions": end["droppedExpansions"]} if end.get("droppedExpansions") else {}),
+        **({"droppedReasons": list(end.get("droppedReasons") or [])} if end.get("droppedReasons") else {}),
         searchStatus="budget_exhausted" if exhausted else end["status"],
         attempts=count, workers=workers, executionMode=mode,
         id=rid,
-        method="puct" if d["algorithm"] == "puct" else "open",
+        method=algorithms.method(d["algorithm"]),
         scorecard=scorecard["hash"],
         objective=d["objective"],
         model=d["model"],
@@ -963,6 +969,8 @@ def run(d, data, generate, publish, cancel):
         rubric=describe_metric(d),
         **({"dataset": d["dataset"]} if d.get("dataset") else {}),
     )
+    evolve_memory.on_run_finished(d, job=job, status=job.get("searchStatus") or "done")
+    return job
 
 
 def describe_metric(d):

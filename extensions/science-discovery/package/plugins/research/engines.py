@@ -9,15 +9,13 @@ VERSION = json.loads(
 )["package"]["version"]
 
 
+from . import evolve_algorithms as algorithms
+
+UnsupportedAlgorithm = algorithms.UnsupportedAlgorithm
+
+
 def load(algorithm):
-    if algorithm == "puct":
-        from .sciencediscovery_evolve.puct_engine import PuctEngine as Engine
-    elif algorithm == "openevolve":
-        from .sciencediscovery_evolve.openevolve_engine import (
-            OpenEvolveEngine as Engine,
-        )
-    else:
-        raise ValueError("Unsupported algorithm")
+    Engine = algorithms.load(algorithm)
     # These imports are normally deferred until generation of the first node.
     from .engine_lib.agentdescent.agents import Usage
     from .engine_lib.agentdescent.evolution import evolve
@@ -25,6 +23,26 @@ def load(algorithm):
     from .engine_lib.agentdescent.staleness import get_policy
 
     return Engine
+
+
+def names():
+    return algorithms.names()
+
+
+def label(name):
+    return algorithms.label(name)
+
+
+def method(name):
+    return algorithms.method(name)
+
+
+def extended(name):
+    return algorithms.tokens(name, extended=True)
+
+
+def quiet(name):
+    return algorithms.tokens(name, extended=False)
 
 
 def diagnosis(exc):

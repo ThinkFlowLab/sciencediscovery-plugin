@@ -1,0 +1,186 @@
+{
+  "session_id": "web_1a29d969997_45b8f3452c73",
+  "package": "science.discovery.research",
+  "version": "0.9.245",
+  "frames": {
+    "conversation.input.above|evolveTask": {
+      "component": "Card",
+      "texts": [
+        "什么算更好",
+        "PUCT",
+        "mae 越低越好。清单 experiment.json，文件 baseline.py、evaluate.py、linear.py。请先核对代码。确认后在隔离环境运行基线和无效候选。"
+      ],
+      "tags": [
+        "检查点 1/4"
+      ],
+      "buttons": [
+        {
+          "value": "确认，继续",
+          "id": "ed_yes_02feca153541496093038552acea7c9a_1"
+        },
+        {
+          "value": "需要调整",
+          "id": "ed_edit_02feca153541496093038552acea7c9a_1"
+        },
+        {
+          "value": "取消",
+          "id": "ed_stop_02feca153541496093038552acea7c9a_1"
+        },
+        {
+          "value": "进展看板",
+          "id": "ed_board"
+        }
+      ]
+    },
+    "conversation.input.below|mode": {
+      "component": "Box",
+      "texts": [],
+      "tags": [],
+      "buttons": [
+        {
+          "value": "Evolve",
+          "id": "pick_off"
+        },
+        {
+          "value": "新实验",
+          "id": "ed_new"
+        },
+        {
+          "value": "看板",
+          "id": "ed_board"
+        },
+        {
+          "value": "任务记忆：关",
+          "id": "ed_memory"
+        }
+      ]
+    },
+    "conversation.panel.right|notebook": {
+      "component": "Panel",
+      "texts": [
+        "实验进展",
+        "程序演进实验",
+        "按给定数列预测下一项，比较零增长基线与线性外推的平均绝对误差",
+        "最佳分数",
+        "—",
+        "有效候选",
+        "—",
+        "代数",
+        "0",
+        "算法",
+        "PUCT",
+        "Token",
+        "—",
+        "什么算更好",
+        "步骤 1 / 4",
+        "mae 越低越好。清单 experiment.json，文件 baseline.py、evaluate.py、linear.py。请先核对代码。确认后在隔离环境运行基线和无效候选。",
+        "在主对话逐步确认 · 最多扩展 1 次",
+        "预算",
+        "Token",
+        "—",
+        "扩展",
+        "0 / 1",
+        "代数",
+        "0",
+        "任务记忆",
+        "任务 objective:a0c7a49c447a0563 · 已记录 0 条 / 上限 8 条 · 摘要 0 / 2000 字 · 单条上限 500 字"
+      ],
+      "tags": [
+        "算法 · PUCT",
+        "等待确认",
+        "关闭"
+      ],
+      "buttons": [
+        {
+          "value": "研究树",
+          "id": "page_tree"
+        },
+        {
+          "value": "成果",
+          "id": "page_versions"
+        },
+        {
+          "value": "预览",
+          "id": "page_preview"
+        },
+        {
+          "value": "文献",
+          "id": "page_papers"
+        },
+        {
+          "value": "图谱",
+          "id": "memory"
+        },
+        {
+          "value": "",
+          "id": "tools"
+        },
+        {
+          "value": "开启任务记忆",
+          "id": "ed_memory"
+        }
+      ]
+    },
+    "conversation.panel.right|evolve": {
+      "component": "Panel",
+      "texts": [
+        "实验进展",
+        "程序演进实验",
+        "按给定数列预测下一项，比较零增长基线与线性外推的平均绝对误差",
+        "最佳分数",
+        "—",
+        "有效候选",
+        "—",
+        "代数",
+        "0",
+        "算法",
+        "PUCT",
+        "Token",
+        "—",
+        "什么算更好",
+        "步骤 1 / 4",
+        "mae 越低越好。清单 experiment.json，文件 baseline.py、evaluate.py、linear.py。请先核对代码。确认后在隔离环境运行基线和无效候选。",
+        "在主对话逐步确认 · 最多扩展 1 次",
+        "预算",
+        "Token",
+        "—",
+        "扩展",
+        "0 / 1",
+        "代数",
+        "0",
+        "任务记忆",
+        "任务 objective:a0c7a49c447a0563 · 已记录 0 条 / 上限 8 条 · 摘要 0 / 2000 字 · 单条上限 500 字"
+      ],
+      "tags": [
+        "算法 · PUCT",
+        "等待确认",
+        "关闭"
+      ],
+      "buttons": [
+        {
+          "value": "开启任务记忆",
+          "id": "ed_memory"
+        }
+      ]
+    },
+    "conversation.panel.right|reader": {
+      "component": "Panel",
+      "texts": [
+        "当前会话",
+        "1 个分支 · 0 条证据 · 0 版成果",
+        "在「科研笔记 → 成果」中选择版本，或点击聊天里的「用 SD 预览」。"
+      ],
+      "tags": [],
+      "buttons": [
+        {
+          "value": "查看会话图谱",
+          "id": "memory"
+        },
+        {
+          "value": "打开本地文件",
+          "id": "open_local"
+        }
+      ]
+    }
+  }
+}

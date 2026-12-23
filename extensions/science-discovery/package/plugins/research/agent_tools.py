@@ -5,7 +5,7 @@ import asyncio, json, re, logging
 from contextvars import ContextVar, copy_context
 from dataclasses import replace
 import time
-from . import assist, conversation, experiment, ideas, programs, setup_sd
+from . import assist, conversation, experiment, ideas, programs, setup_sd, evolve_algorithms as algorithms, evolve_memory
 from openjiuwen.core.events.builtins.event_types.tool_register import ToolRegisterSpec
 from openjiuwen.core.foundation.tool import ToolCard
 
@@ -97,7 +97,7 @@ SPECS = {
             "metric": string(48),
             "direction": {"type":"string","enum":["maximize","minimize"]},
             "statement": string(2000),
-            "algorithm": {"type": "string", "enum": ["puct", "openevolve"]},
+            "algorithm": {"type": "string", "maxLength": 64},
             "expansions": {"type": "integer", "minimum": 1, "maximum": programs.MAX_EXPANSIONS},
             "workers": {"type": "integer", "minimum": 1, "maximum": programs.MAX_WORKERS},
             "manifestPath": string(260),
@@ -111,6 +111,9 @@ SPECS = {
             "judgeModelId": string(160),
             "scaleMax": {"type":"integer", "minimum":1, "maximum":100},
             "local": {"type": "boolean"},
+            "memory": {"type": "boolean",
+                       "description": "Enable cross-run Evolve task memory for this task."},
+            "memoryTaskId": string(120),
         },
         [],
     ),
@@ -123,6 +126,11 @@ SPECS = {
         "Cancel the specified active experiment only at the user's request. Pass its exact runId.",
         {"runId": string()},
         ["runId"],
+    ),
+    "clear_evolve_memory": (
+        "Clear the cross-run Evolve task memory for this session's current task or an explicit taskId. Only when the user asks to clear Evolve task memory.",
+        {"taskId": string(120)},
+        [],
     ),
     "create_idea_research": (
         "Create a real Idea Tree study. Provide the objective and prepared public evidence with sources. Use an empty materials string if retrieval is skipped. Report status and researchId, do not poll.",
@@ -335,6 +343,11 @@ async def register(ops, *, runner_only=False):
     for name, (desc, props, required) in SPECS.items():
         if runner_only and name != "run_shell":
             continue
+        card_props = dict(props)
+        if name == "create_evolve_run":
+            card_props["algorithm"] = {
+                "type": "string", "enum": algorithms.names(), "maxLength": 64,
+            }
         try:
             await ops.tool.register(
                 ToolRegisterSpec(
@@ -345,7 +358,7 @@ async def register(ops, *, runner_only=False):
                         description=desc,
                         input_params={
                             "type": "object",
-                            "properties": props,
+                            "properties": card_props,
                             "required": required,
                             "additionalProperties": False,
                         },
@@ -545,8 +558,9 @@ async def session_lookup(ops, name, args):
         except (AttributeError, ValueError, OSError, RuntimeError):
             model = None  # Still expose conservative limits when no model is selected.
         policy = assist.generation_policy(binding.get("writerRoute"), {k:v for k,v in args.items() if v is not None})
-        ceilings = {alg: cap if policy["thinking"] != "disabled" else 16000
-                    for alg, cap in programs.EXTENDED.items()}
+        ceilings = {alg: (algorithms.tokens(alg, extended=True)
+                          if policy["thinking"] != "disabled" else algorithms.tokens(alg, extended=False))
+                    for alg in algorithms.names()}
         thinking = dict(effective=policy["thinking"])
         if "thinkingEffort" in policy:
             thinking["effort"] = policy["thinkingEffort"]
@@ -557,7 +571,7 @@ async def session_lookup(ops, name, args):
             totalTokenCap=programs.RUN_TOKENS, maxSeconds=7200,
             expansionCeiling={a: min(programs.MAX_EXPANSIONS, programs.RUN_TOKENS // n)
                               for a, n in ceilings.items()},
-            algorithms=["puct", "openevolve"],
+            algorithms=algorithms.names(),
             maxExpansions=dict(codec=12, text=3, program=programs.MAX_EXPANSIONS),
             maxProgramWorkers=programs.MAX_WORKERS, minExpansionsPerParallelWorker=4,
             maxModelCalls=dict(
@@ -570,7 +584,7 @@ async def session_lookup(ops, name, args):
             timeoutSeconds=7200, modelTimeoutSeconds=900 if policy["thinking"] != "disabled" else 120,
             extendedProgram={a: experiment.programs.budget(dict(
                 kind="program", algorithm=a, extended=True
-            )) for a in experiment.programs.EXTENDED},
+            )) for a in algorithms.names()},
             active=experiment.summary(d),
             note="Local ceilings only. Provider balance is unknown.",
         )
@@ -692,6 +706,23 @@ async def invoke(host, ops, name, args):
             host.searches[d["id"]][0].set()
         turn["agent_action"] = "evolve"
         return experiment.summary(d)
+    if name == "clear_evolve_memory":
+        requested = args.get("taskId", "")
+        if not isinstance(requested, str):
+            return dict(error="任务记忆标识须为字符串。")
+        if requested.strip():
+            try:
+                target = evolve_memory.normalize_task_id(requested)
+            except evolve_memory.MemoryError_ as exc:
+                return dict(error=str(exc))
+        elif d:
+            target = evolve_memory.task_id_for(d)
+        else:
+            return dict(error="当前会话没有可清除的任务记忆。")
+        result = evolve_memory.clear(target)
+        result["status"] = experiment.summary(d).get("memory") if d else None
+        turn["agent_action"] = "evolve"
+        return result
     # A rejected or incomplete sample has not submitted a job. Let the model
     # repair that input without replacing the design or changing its budget.
     repair = (
@@ -785,8 +816,12 @@ async def invoke(host, ops, name, args):
         if repair:
             statement = d["objective"]
         alg = d["algorithm"] if repair else args.get("algorithm", experiment.preferred_algorithm(s))
-        if not (path or statement) or alg not in ("puct", "openevolve"):
+        if not (path or statement):
             return dict(error="需要 statement 或项目内 manifestPath，以及受支持的算法")
+        canonical = algorithms.canonical(alg)
+        if canonical is None:
+            return dict(error=experiment.unknown_algorithm(alg))
+        alg = canonical
         if d and d["status"] == "design" and d.get("objective"):
             if (
                 d.get("input") != path
@@ -858,6 +893,20 @@ async def invoke(host, ops, name, args):
             ):
                 return dict(error="扩展预算超限，请查询 get_evolve_budget")
             d.update(algorithm=alg, rounds=rounds)
+            if "memoryTaskId" in args:
+                try:
+                    task_id = evolve_memory.normalize_task_id(args["memoryTaskId"])
+                except evolve_memory.MemoryError_ as exc:
+                    return dict(error=str(exc))
+                cfg = dict(d.get("memory") or {"enabled": False, "taskId": ""})
+                cfg["taskId"] = task_id
+                if task_id:
+                    cfg["enabled"] = True
+                d["memory"] = cfg
+            if "memory" in args:
+                cfg = dict(d.get("memory") or {"enabled": False, "taskId": ""})
+                cfg["enabled"] = bool(args["memory"])
+                d["memory"] = cfg
             if d["kind"] == "codec":
                 if sample:
                     d["input"] = sample

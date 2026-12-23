@@ -1,0 +1,6 @@
+# check_archive 2026-12-21 21:15:12
+puct local [0, 1, 2, 3, 4, 5, 6] 1410
+puct fixture [0, 1, 2, 3, 4, 5, 6] 1410
+openevolve local [0, 1, 2, 3, 4, 5, 6] 1410
+openevolve fixture [0, 1, 2, 3, 4, 5, 6] 1410
+exit=0

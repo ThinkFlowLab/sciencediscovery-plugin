@@ -1,0 +1,4166 @@
+{
+  "versions": {
+    "upstream": "3847d728a",
+    "plugin": "bc1e375 (0.9.244)",
+    "work_swarm": "v0.2.11.beta1"
+  },
+  "total": 173,
+  "counts": {
+    "一致": 41,
+    "等价": 94,
+    "可直接补齐": 11,
+    "依赖宿主": 19,
+    "不适用": 8
+  },
+  "items": [
+    {
+      "id": "A1",
+      "group": "A",
+      "group_title": "设计会话与 /evolve-design 命令",
+      "description": "识别 /evolve-design 命令及其前导标志（--algorithm、--no-confirm、--allow-direct）",
+      "source": {
+        "file": "apps/desktop/src/evolve/command.ts",
+        "line": 32,
+        "anchor": "export const EVOLVE_COMMAND",
+        "line_text": "export const EVOLVE_COMMAND = \"/evolve-design\";"
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-model.test.ts",
+        "name": "the command parses only as the first word"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/experiment.py",
+        "line": 29,
+        "anchor": "def command(q, skills):",
+        "line_text": "def command(q, skills):"
+      },
+      "note": "原版做法：desktop/web 的命令解析器识别 /evolve-design 及 --algorithm/--no-confirm/--allow-direct；插件做法：experiment.command 识别 /evolve-design 与 --algorithm/--no-confirm，--allow-direct 因插件候选执行不支持无隔离模式而不解析；结果相同：标志与目标文本的分离一致，算法与节奏选项均生效，无隔离模式在插件中被禁止。"
+    },
+    {
+      "id": "A2",
+      "group": "A",
+      "group_title": "设计会话与 /evolve-design 命令",
+      "description": "从命令中分离目标文本，保留多行与以 -- 开头的目标",
+      "source": {
+        "file": "apps/desktop/src/evolve/command.ts",
+        "line": 113,
+        "anchor": "export function evolveCommandGoal",
+        "line_text": "export function evolveCommandGoal(text: string): string | undefined {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-model.test.ts",
+        "name": "a multi-line goal keeps its lines in the transcript form"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/experiment.py",
+        "line": 29,
+        "anchor": "def command(q, skills):",
+        "line_text": "def command(q, skills):"
+      },
+      "note": "原版做法：evolveCommandGoal 去掉前导标志，保留多行目标；插件做法：command 返回去掉 --algorithm/--no-confirm 之后的 body，并保留其余文本；结果相同：目标文本不被标志污染，多行内容进入 objective。"
+    },
+    {
+      "id": "A3",
+      "group": "A",
+      "group_title": "设计会话与 /evolve-design 命令",
+      "description": "读取命令携带的算法与检查点节奏标志",
+      "source": {
+        "file": "apps/desktop/src/evolve/command.ts",
+        "line": 201,
+        "anchor": "export function evolveCommandAlgorithm",
+        "line_text": "export function evolveCommandAlgorithm(text: string): EvolveAlgorithm | undefined {"
+      },
+      "test": {
+        "file": "packages/schema/src/evolve-direction.test.ts",
+        "name": "evolve command helpers read and replace the algorithm without consuming task text or other flags"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/experiment.py",
+        "line": 38,
+        "anchor": "a = re.match(r\"--algorithm",
+        "line_text": "a = re.match(r\"--algorithm[ \\t]+([A-Za-z][A-Za-z0-9_-]{1,31})(?=\\s|$)\", body, re.I)"
+      },
+      "note": "原版做法：读取 --algorithm 与 --no-confirm 写入算法/节奏；插件做法：command 解析 flags['algorithm']/flags['auto']，create 写入 design.algorithm/auto；结果相同：算法与检查点节奏在手势入口生效。"
+    },
+    {
+      "id": "A4",
+      "group": "A",
+      "group_title": "设计会话与 /evolve-design 命令",
+      "description": "解析 evolve-checkpoint 卡片（step/total/pace/title/正文），畸形卡片保留为代码块",
+      "source": {
+        "file": "apps/desktop/src/evolve/checkpoint.ts",
+        "line": 87,
+        "anchor": "export function parseEvolveCheckpoint",
+        "line_text": "export function parseEvolveCheckpoint(raw: string): EvolveCheckpoint | undefined {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-checkpoint.test.ts",
+        "name": "a checkpoint block becomes a card, and the prose around it stays prose"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 3052,
+        "anchor": "def checkpoint(d):",
+        "line_text": "def checkpoint(d):"
+      },
+      "note": "原版做法：桌面端解析模型输出中的 evolve-checkpoint 围栏块渲染检查点卡片；插件做法：检查点卡片由插件状态机（design.step/status）渲染为宿主原生按钮与说明，不解析模型围栏块；结果相同：用户看到步骤 1–4 的检查点并按键确认，确认语走 CHECKPOINT 正则。"
+    },
+    {
+      "id": "A5",
+      "group": "A",
+      "group_title": "设计会话与 /evolve-design 命令",
+      "description": "识别纯文本检查点并按标记读取步骤，已确认的不再提示",
+      "source": {
+        "file": "apps/desktop/src/evolve/checkpoint.ts",
+        "line": 227,
+        "anchor": "export interface ProseCheckpoint",
+        "line_text": "export interface ProseCheckpoint {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-checkpoint.test.ts",
+        "name": "a checkpoint written as prose is read from its markers, not from a fence"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/experiment.py",
+        "line": 24,
+        "anchor": "CHECKPOINT = re.compile(",
+        "line_text": "CHECKPOINT = re.compile("
+      },
+      "note": "原版做法：桌面端识别纯文本检查点标记，已确认步骤不再提示；插件做法：experiment.CHECKPOINT 匹配「确认检查点 N/4，继续」「确认，继续」等确认语，状态机 step 推进后不再展示旧步骤；结果相同：确认按步骤生效、旧检查点不会被重复请求。"
+    },
+    {
+      "id": "A6",
+      "group": "A",
+      "group_title": "设计会话与 /evolve-design 命令",
+      "description": "规则：检查点卡片正文可用带 info string 的代码块，但不能用裸围栏提前结束",
+      "source": {
+        "file": "apps/desktop/src/evolve/checkpoint.ts",
+        "line": 134,
+        "anchor": "function findClose",
+        "line_text": "function findClose(lines: string[], open: number): number {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-checkpoint.test.ts",
+        "name": "an untagged code block in the body does not end the card early"
+      },
+      "verdict": "不适用",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 3176,
+        "anchor": "def reply_view(state, request_id, entries=None, audits=None):",
+        "line_text": "def reply_view(state, request_id, entries=None, audits=None):"
+      },
+      "note": "缺失部件：插件不接管宿主对模型 Markdown 围栏卡的解析。原因：插件回复由宿主渲染，插件只用固定卡片与按钮表达检查点，不解析模型生成的围栏代码块。"
+    },
+    {
+      "id": "A7",
+      "group": "A",
+      "group_title": "设计会话与 /evolve-design 命令",
+      "description": "自动节奏（--no-confirm / auto）下无卡片结束时由客户端续推下一步",
+      "source": {
+        "file": "apps/desktop/src/evolve/use-auto-continue.ts",
+        "line": 215,
+        "anchor": "export function useAutoContinue",
+        "line_text": "export function useAutoContinue({"
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-auto-continue.test.ts",
+        "name": "a no-confirm turn that ends with no card and no search is pushed once"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/experiment.py",
+        "line": 1195,
+        "anchor": "d[\"auto\"] = True",
+        "line_text": "d[\"auto\"] = True"
+      },
+      "note": "原版做法：--no-confirm 或 auto 节奏下客户端在检查点卡片后自动续推下一步；插件做法：文本/压缩实验在 d.auto 时由 experiment.message 连续 forward 到运行，程序实验出于代码审阅要求保持逐步确认；结果相同：自动节奏的文本/压缩实验无需多次回复即可进入运行，程序实验仍按检查点确认。"
+    },
+    {
+      "id": "A8",
+      "group": "A",
+      "group_title": "设计会话与 /evolve-design 命令",
+      "description": "设计停住时的提示卡：未出卡片、被拒绝的 create_evolve_run、确认提示",
+      "source": {
+        "file": "apps/desktop/src/views/EvolveStallNotice.tsx",
+        "line": 49,
+        "anchor": "export function EvolveStallNotice",
+        "line_text": "export function EvolveStallNotice({ busy, notice, onSend }: {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-stall-notice.test.tsx",
+        "name": "a stall with no card says the search has not started"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 2817,
+        "anchor": "def experiment_progress(state, query):",
+        "line_text": "def experiment_progress(state, query):"
+      },
+      "note": "原版做法：桌面端在缺卡/被拒/等待确认时显示 EvolveStallNotice 提示句；插件做法：experiment_progress 与回复卡按当前 design.status/error/step 生成下一步提示与可点击按钮；结果相同：用户能看出实验停在哪一步、为什么失败以及如何重试。"
+    },
+    {
+      "id": "A9",
+      "group": "A",
+      "group_title": "设计会话与 /evolve-design 命令",
+      "description": "四个设计检查点的卡片规范（步骤 1–4、确认语与自动继续语、最后一步总是 auto）",
+      "source": {
+        "file": "skills/evolve-design/SKILL.md",
+        "line": 56,
+        "anchor": "Four checkpoints, numbered 1 to 4",
+        "line_text": "Four checkpoints, numbered 1 to 4. **Do the work for a step, show the result, wait for the user,"
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-checkpoint.test.ts",
+        "name": "two cards in one answer keep their order and their own steps"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/experiment.py",
+        "line": 6,
+        "anchor": "TITLES = [",
+        "line_text": "TITLES = ["
+      },
+      "note": "原版做法：四个检查点的卡片规范与确认语（步骤 1–4，最后一步记录启动）；插件做法：experiment.TITLES/describe/CHECKPOINT 实现四步标题、确认按钮和确认语；结果相同：四步顺序、标题与确认语义一致，确认按钮带步骤令牌防止过期授权。"
+    },
+    {
+      "id": "A10",
+      "group": "A",
+      "group_title": "设计会话与 /evolve-design 命令",
+      "description": "evolve-design 技能文档：算法优先、节奏、隔离授权与四步设计流程",
+      "source": {
+        "file": "skills/evolve-design/SKILL.md",
+        "line": 15,
+        "anchor": "## How to run this",
+        "line_text": "## How to run this"
+      },
+      "test": null,
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/resources/skills/evolve-design/SKILL.md",
+        "line": 7,
+        "anchor": "# Evolve 实验设计",
+        "line_text": "# Evolve 实验设计"
+      },
+      "note": "原版做法：skills/evolve-design/SKILL.md 说明算法、节奏、隔离与四步设计流程；插件做法：resources/skills/evolve-design/SKILL.md 是适配 WorkSwarm 的中文版本，保留检查点、预算、程序确认与工具调用约束；结果相同：模型获得同一套设计流程与限制，入口改为宿主技能加载。"
+    },
+    {
+      "id": "A11",
+      "group": "A",
+      "group_title": "设计会话与 /evolve-design 命令",
+      "description": "custom_script 参考文档：分片、结果文件、失败诊断与示例",
+      "source": {
+        "file": "skills/evolve-design/references/custom-script.md",
+        "line": 1,
+        "anchor": "# Writing a `custom_script` evaluator",
+        "line_text": "# Writing a `custom_script` evaluator"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_script_domain.py",
+        "name": "test_the_candidate_is_importable_under_the_name_it_was_promised"
+      },
+      "verdict": "可直接补齐",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/design.py",
+        "line": 8,
+        "anchor": "INSTRUCTIONS = \"\"\"You design a reproducible programming experiment.",
+        "line_text": "INSTRUCTIONS = \"\"\"You design a reproducible programming experiment. Start with the shortest correct baseline, not an optimized solution. Lea"
+      },
+      "note": "差距：原版 skills/evolve-design/references/custom-script.md 的分片/结果协议与失败诊断参考文档未随插件包分发，仅在 design.py 指令和 SKILL.md 中概述。计划：随技能补充参考文档（低优先级，不影响 8 条用例主路径）。"
+    },
+    {
+      "id": "B1",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "create_evolve_run 工具参数契约与必填项（mode/statement/howScored/expansions/workers 等）",
+      "source": {
+        "file": "packages/evolve/src/index.ts",
+        "line": 410,
+        "anchor": "requiredArguments: [\"mode\", \"statement\", \"howScored\", \"expansions\", \"workers\"]",
+        "line_text": "requiredArguments: [\"mode\", \"statement\", \"howScored\", \"expansions\", \"workers\"],"
+      },
+      "test": {
+        "file": "services/api/src/evolution/proposal.test.ts",
+        "name": "a proposal with no mode is refused by name, not with a TypeError"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/agent_tools.py",
+        "line": 86,
+        "anchor": "\"create_evolve_run\": (",
+        "line_text": "\"create_evolve_run\": ("
+      },
+      "note": "原版做法：create_evolve_run 用 TypeBox 声明 mode/statement/howScored/expansions/workers 等参数与必填项；插件做法：agent_tools.SPECS 声明 statement/algorithm/mode/manifestPath/designProgram/expansions/workers 等参数，invoke 内校验必需目标与互斥字段；结果相同：模型可提交的程序/文本/清单提案字段一致，缺关键字段时返回明确错误。"
+    },
+    {
+      "id": "B2",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "把对话中的提案翻译成 Run：内容落盘、冻结评分卡、计算哈希",
+      "source": {
+        "file": "services/api/src/evolution/proposal.ts",
+        "line": 353,
+        "anchor": "export async function startProposedRun",
+        "line_text": "export async function startProposedRun("
+      },
+      "test": {
+        "file": "services/api/src/evolution/proposal.test.ts",
+        "name": "a coherent proposal becomes a run, and the probe"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/design.py",
+        "line": 120,
+        "anchor": "def prepare(s, subject, draft, name, rounds, workers, algorithm, anchor, workflow=None):",
+        "line_text": "def prepare(s, subject, draft, name, rounds, workers, algorithm, anchor, workflow=None):"
+      },
+      "note": "原版做法：startProposedRun 把提案落盘、冻结评分卡并计算哈希后启动探针；插件做法：design.prepare/frozen 冻结草案与摘要、programs.card 生成评分卡哈希，runtime_client 提交前校验哈希，再执行 evolve_probe；结果相同：搜索只使用冻结的基线/评估器与评分卡，试跑通过后才进入确认与运行。"
+    },
+    {
+      "id": "B3",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "同一会话已有运行中的搜索时拒绝第二个提案",
+      "source": {
+        "file": "services/api/src/evolution/proposal.ts",
+        "line": 353,
+        "anchor": "startProposedRun",
+        "line_text": "export async function startProposedRun("
+      },
+      "test": {
+        "file": "services/api/src/evolution/proposal.test.ts",
+        "name": "a second search while one is running is refused before anything is spent"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/agent_tools.py",
+        "line": 749,
+        "anchor": "本轮已提交，或已有任务在运行",
+        "line_text": "return dict(error=\"本轮已提交，或已有任务在运行，请查询已有进度。\")"
+      },
+      "note": "原版做法：同一会话已有运行中的搜索时拒绝第二个提案；插件做法：agent_tools.invoke 检查 d.status 为 running/checking、sid in host.jobs 或本轮已提交则报错；结果相同：会话内同时只有一个 Evolve 任务，重复提交被拒且不消耗预算。"
+    },
+    {
+      "id": "B4",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "预检：预算、token 下限随 thinking 设置、算法下限、修正建议",
+      "source": {
+        "file": "services/api/src/evolution/preflight.ts",
+        "line": 117,
+        "anchor": "export async function preflight",
+        "line_text": "export async function preflight(input: PreflightInput): Promise<PreflightIssue[]> {"
+      },
+      "test": {
+        "file": "services/api/src/evolution/preflight.test.ts",
+        "name": "the token floor follows the thinking setting, not just the algorithm"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 73,
+        "anchor": "def budget(d):",
+        "line_text": "def budget(d):"
+      },
+      "note": "原版做法：preflight 按算法与 thinking 设置检查每调用 token 下限并提供修正建议；插件做法：programs.budget 计算 maxTokensPerCall/timeout/maxTokens，agent_tools.get_evolve_budget 展示上限与推理模式，forward 校验并行预留；结果相同：预算上限与思考模式下限一致，超额在启动前被拒。"
+    },
+    {
+      "id": "B5",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "预检：扩展次数 1–40、工作器 1–8 且扩展数须能整除并行数、每 worker 至少 4 次",
+      "source": {
+        "file": "services/api/src/evolution/preflight.ts",
+        "line": 190,
+        "anchor": "expansions_not_divisible",
+        "line_text": "code: \"expansions_not_divisible\","
+      },
+      "test": {
+        "file": "services/api/src/evolution/preflight.test.ts",
+        "name": "expansions that do not divide by workers are refused"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 48,
+        "anchor": "def parallelism(rounds, workers):",
+        "line_text": "def parallelism(rounds, workers):"
+      },
+      "note": "原版做法：扩展 1–40、worker 1–8、扩展数须整除并行数且每 worker 至少 4 次；插件做法：programs.parallelism 用相同数值与整除规则校验；结果相同：非法预算在创建、修改与启动阶段均被拒。"
+    },
+    {
+      "id": "B6",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "平台隔离能力探测（Linux bwrap、macOS Seatbelt、Windows 需显式 opt-in/direct）",
+      "source": {
+        "file": "services/api/src/evolution/sandbox.ts",
+        "line": 127,
+        "anchor": "export async function probeEvolveSandbox",
+        "line_text": "export async function probeEvolveSandbox("
+      },
+      "test": {
+        "file": "services/api/src/evolution/sandbox.test.ts",
+        "name": "macOS is answered without probing, and Linux is left to the probe"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 369,
+        "anchor": "def capability():",
+        "line_text": "def capability():"
+      },
+      "note": "原版做法：控制面探测 Linux bwrap/macOS Seatbelt/Windows direct 并把能力交给边车；插件做法：programs.capability 调用 vendor detect_local_capability，仅接受 bwrap/seatbelt，否则报错；结果相同：Linux/macOS 使用相同隔离后端；Windows direct 模式在插件中被统一拒绝（更严格）。"
+    },
+    {
+      "id": "B7",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "无可信隔离的候选执行默认拒绝；带 allowUnisolated 只在 direct 且用户确认时放行",
+      "source": {
+        "file": "packages/schema/src/evolution.ts",
+        "line": 384,
+        "anchor": "allowUnisolated?: boolean",
+        "line_text": "allowUnisolated?: boolean;"
+      },
+      "test": {
+        "file": "services/api/src/evolution/proposal.test.ts",
+        "name": "a goal records direct execution only when the host has none and the user allowed it"
+      },
+      "verdict": "可直接补齐",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 375,
+        "anchor": "没有可用的隔离执行环境",
+        "line_text": "\"没有可用的隔离执行环境。Linux 请启用 bubblewrap，macOS 需 sandbox-exec。已阻止直接运行。\""
+      },
+      "note": "差距：原版支持 Windows 用户显式确认 --allow-direct/allowUnisolated 后无隔离执行；插件 programs.capability 一律要求 bwrap/seatbelt，未实现该确认路径。计划：后续项（当前 Linux 验收不涉及；涉及安全策略需产品确认）。"
+    },
+    {
+      "id": "B8",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "区分度探针：基线 vs 损坏对照，平坦/需改进不足/已达阈值时拒绝",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/probe.py",
+        "line": 185,
+        "anchor": "def run_probe",
+        "line_text": "def run_probe(spec: RunSpec) -> Dict[str, Any]:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_probe.py",
+        "name": "test_a_scorer_that_gives_everything_the_same_mark_is_flat"
+      },
+      "verdict": "可直接补齐",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 558,
+        "anchor": "def probe(d, data):",
+        "line_text": "def probe(d, data):"
+      },
+      "note": "差距：原版 run_probe 对 custom_script/dataset_metric 也执行完整区分度探针（平坦/噪声/余量/不可导入加分/输入篡改/超时/诊断定位）；插件 programs.probe 只做两次基线一致性与损坏候选拒绝，仅 test_gate 路径（gates.py）调用完整 run_probe。计划：后续项，统一 dataset/custom_script 探针入口。"
+    },
+    {
+      "id": "B9",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "探针：损坏对照本身无法评分时不算通过；判分自一致性（噪声大于差异）拒绝",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/probe.py",
+        "line": 642,
+        "anchor": "def _refuse_noisy",
+        "line_text": "def _refuse_noisy(evaluate, baseline_code: str, shards, baseline: float,"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_probe.py",
+        "name": "test_a_judge_that_cannot_agree_with_itself_is_not_a_broken_starting_point"
+      },
+      "verdict": "可直接补齐",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 573,
+        "anchor": "两次基线结果不一致",
+        "line_text": "raise ExperimentError(\"两次基线结果不一致，请固定随机种子后重试。\")"
+      },
+      "note": "差距：同 B8，插件 dataset/custom_script 探针未实现噪声/离散度与饱和/余量拒绝门禁。计划：后续项，复用 sciencediscovery_evolve.probe.run_probe。"
+    },
+    {
+      "id": "B10",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "探针：拒绝奖励不可导入/崩溃候选的评分器，拒绝诊断只有裸异常名的评分器",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/probe.py",
+        "line": 744,
+        "anchor": "def _refuse_rewarding_the_unimportable",
+        "line_text": "def _refuse_rewarding_the_unimportable(evaluate, shards, baseline: float) -> None:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_probe.py",
+        "name": "test_a_scoring_that_pays_for_failing_to_import_is_refused"
+      },
+      "verdict": "可直接补齐",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 578,
+        "anchor": "评估器仍接受损坏的候选",
+        "line_text": "raise ExperimentError(\"评估器仍接受损坏的候选，请在加载失败时返回 valid=false。\")"
+      },
+      "note": "差距：插件探针只检查「损坏候选抛异常被接受」，未覆盖不可导入候选被加分、诊断只有裸异常名、输入被篡改等拒绝条件。计划：后续项。"
+    },
+    {
+      "id": "B11",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "探针：拒绝候选修改输入后得分的评分器，拒绝无效/不可定位超时配置",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/probe.py",
+        "line": 955,
+        "anchor": "def _refuse_input_mutation",
+        "line_text": "def _refuse_input_mutation("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_probe.py",
+        "name": "test_a_scoring_that_pays_a_candidate_for_damaging_its_input_is_refused"
+      },
+      "verdict": "可直接补齐",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 558,
+        "anchor": "def probe(d, data):",
+        "line_text": "def probe(d, data):"
+      },
+      "note": "差距：插件探针未实现输入篡改拒绝与超时配置有效性检查。计划：后续项。"
+    },
+    {
+      "id": "B12",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "定向搜索的基线 JSON 字段解析与可编辑字段限制（上限 50，字段名可选中）",
+      "source": {
+        "file": "packages/schema/src/evolve-direction.ts",
+        "line": 12,
+        "anchor": "export function evolveBaselineFields",
+        "line_text": "export function evolveBaselineFields(text: string): Array<[string, unknown]> | undefined {"
+      },
+      "test": {
+        "file": "packages/schema/src/evolve-direction.test.ts",
+        "name": "direction refuses malformed baselines and out-of-scope editable lists"
+      },
+      "verdict": "可直接补齐",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/agent_tools.py",
+        "line": 108,
+        "anchor": "\"startingPointText\": string(12000),",
+        "line_text": "\"startingPointText\": string(12000),"
+      },
+      "note": "差距：原版支持 editableFields 与 evolve-input 定向编辑字段（基线 JSON + 可编辑字段选择）；插件 SCHEMA 与设计对话未暴露 editableFields。计划：后续项。"
+    },
+    {
+      "id": "B13",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "evolve-input 方向块的解析、校验、剥离与回写命令标志",
+      "source": {
+        "file": "packages/schema/src/evolve-direction.ts",
+        "line": 68,
+        "anchor": "export function readEvolveDirection",
+        "line_text": "export function readEvolveDirection(command: string): EvolveDirectionInput | \"invalid\" | undefined {"
+      },
+      "test": {
+        "file": "packages/schema/src/evolve-direction.test.ts",
+        "name": "direction round trips only on an Evolve command with a terminal block"
+      },
+      "verdict": "可直接补齐",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/experiment.py",
+        "line": 29,
+        "anchor": "def command(q, skills):",
+        "line_text": "def command(q, skills):"
+      },
+      "note": "差距：原版解析 /evolve-design 末尾 evolve-input JSON 块并校验字段；插件 command 未解析方向块，direction.py 仅作为引擎侧代码存在。计划：后续项。"
+    },
+    {
+      "id": "B14",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "模型生成定向搜索的 JSON 初稿（baseline + editable）并校验",
+      "source": {
+        "file": "services/api/src/evolution/direction-draft.ts",
+        "line": 20,
+        "anchor": "export function parseEvolveDirectionDraft",
+        "line_text": "export function parseEvolveDirectionDraft(content: string): EvolveDirectionInput | undefined {"
+      },
+      "test": {
+        "file": "services/api/src/evolution/direction-draft.test.ts",
+        "name": "draft accepts plain and fenced JSON and keeps only distinct selectable top-level fields"
+      },
+      "verdict": "可直接补齐",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/design.py",
+        "line": 55,
+        "anchor": "async def generate(",
+        "line_text": "async def generate(ops, s, goal, *, number=None, rounds=3, algorithm=None, skill=False, workers=1, split=None, scoring=None):"
+      },
+      "note": "差距：原版 direction-draft 调模型生成定向搜索 JSON 初稿并校验；插件无草稿生成入口。计划：后续项。"
+    },
+    {
+      "id": "B15",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "预算数字对外说明：扩展上限、每调用 token 上限、总 token/秒、thinking 折算",
+      "source": {
+        "file": "packages/schema/src/evolve-budget.ts",
+        "line": 87,
+        "anchor": "export function evolvePerCallCeiling",
+        "line_text": "export function evolvePerCallCeiling(algorithm: EvolveAlgorithm, thinking: ModelThinkingMode): number {"
+      },
+      "test": {
+        "file": "packages/schema/src/evolve-budget.test.ts",
+        "name": "each per-call ceiling leaves a different number of whole expansions"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 40,
+        "anchor": "EXTENDED = {\"puct\": 96_000",
+        "line_text": "EXTENDED = {\"puct\": 96_000, \"openevolve\": 128_000}"
+      },
+      "note": "原版做法：evolve-budget.ts 给出每算法/thinking 的每调用上限与总量换算；插件做法：programs.EXTENDED/budget 给出同样 96k/128k/16k 与 600k/7200s 数值，get_evolve_budget 对外说明；结果相同：内置 PUCT/OpenEvolve 的预算数字与上限一致。"
+    },
+    {
+      "id": "B16",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "模型 thinking 能力与控制字段判定（无控制字段/无 disabled/声明不支持）",
+      "source": {
+        "file": "services/api/src/evolution/model-thinking.ts",
+        "line": 21,
+        "anchor": "export type ThinkingControlGap",
+        "line_text": "export type ThinkingControlGap ="
+      },
+      "test": {
+        "file": "services/api/src/evolution/model-thinking.test.ts",
+        "name": "the plain OpenAI dialect has no field to turn thinking off with"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/assist.py",
+        "line": 125,
+        "anchor": "def generation_policy(route, overrides):",
+        "line_text": "def generation_policy(route, overrides):"
+      },
+      "note": "原版做法：model-thinking 判定端点能否关闭思考与对应上限；插件做法：assist.generation_policy 通过宿主 reasoning_config/generation capability 给出 thinking/reasoningLevel 与说明；结果相同：无法关闭推理时按开启核算并给出提示。"
+    },
+    {
+      "id": "B17",
+      "group": "B",
+      "group_title": "提案、预检与区分度探针",
+      "description": "共享调用预算表：proposal 写出的上限与 preflight 要求的底线一致",
+      "source": {
+        "file": "services/api/src/evolution/call-budget.ts",
+        "line": 16,
+        "anchor": "What one mutation call is allowed to spend",
+        "line_text": "* What one mutation call is allowed to spend, in one place."
+      },
+      "test": {
+        "file": "services/api/src/evolution/call-budget.test.ts",
+        "name": "a reasoning ceiling clears each algorithm"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 40,
+        "anchor": "EXTENDED = {\"puct\": 96_000",
+        "line_text": "EXTENDED = {\"puct\": 96_000, \"openevolve\": 128_000}"
+      },
+      "note": "原版做法：call-budget 表由 proposal 与 preflight 共用；插件做法：programs.EXTENDED 与 budget() 同时被 create/forward/runtime_client/agent_tools 使用；结果相同：预算展示值与实际启动值同源。"
+    },
+    {
+      "id": "C1",
+      "group": "C",
+      "group_title": "评分卡、归一化与结果",
+      "description": "四种归一化（identity/reciprocal/relative_to_baseline/clamp）统一转为越大越好",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/scorecard.py",
+        "line": 69,
+        "anchor": "def normalize",
+        "line_text": "def normalize(criterion: Mapping[str, Any], raw: Optional[float], baseline: Optional[float]) -> float:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_scorecard.py",
+        "name": "test_every_normalisation_produces_higher_is_better"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/scorecard.py",
+        "line": 69,
+        "anchor": "def normalize(",
+        "line_text": "def normalize(criterion: Mapping[str, Any], raw: Optional[float], baseline: Optional[float]) -> float:"
+      },
+      "note": "插件 scorecard.py 与同提交原版一致，支持 identity/reciprocal/relative_to_baseline/clamp 并统一为大者更优。"
+    },
+    {
+      "id": "C2",
+      "group": "C",
+      "group_title": "评分卡、归一化与结果",
+      "description": "归一化参考固定为基线，优于基线持续单调提升而不钉在 1",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/scorecard.py",
+        "line": 69,
+        "anchor": "def normalize",
+        "line_text": "def normalize(criterion: Mapping[str, Any], raw: Optional[float], baseline: Optional[float]) -> float:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_scorecard.py",
+        "name": "test_the_reference_is_the_baseline_and_nothing_else"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/scorecard.py",
+        "line": 69,
+        "anchor": "def normalize(",
+        "line_text": "def normalize(criterion: Mapping[str, Any], raw: Optional[float], baseline: Optional[float]) -> float:"
+      },
+      "note": "插件与上游一致：relative_to_baseline 参考固定为基线原始测量，不随当前最优漂移。"
+    },
+    {
+      "id": "C3",
+      "group": "C",
+      "group_title": "评分卡、归一化与结果",
+      "description": "权重按总和折算，aggregate 支持 weighted_sum 与 weighted_geomean",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/scorecard.py",
+        "line": 127,
+        "anchor": "def aggregate",
+        "line_text": "def aggregate(scorecard: Mapping[str, Any], normalized: Mapping[str, float]) -> float:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_scorecard.py",
+        "name": "test_weights_that_do_not_sum_to_one_are_used_as_fractions"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/scorecard.py",
+        "line": 127,
+        "anchor": "def aggregate(",
+        "line_text": "def aggregate(scorecard: Mapping[str, Any], normalized: Mapping[str, float]) -> float:"
+      },
+      "note": "插件与上游一致：权重按总和折算，支持 weighted_sum/weighted_geomean。"
+    },
+    {
+      "id": "C4",
+      "group": "C",
+      "group_title": "评分卡、归一化与结果",
+      "description": "硬约束违反只拒绝不扣分（constraint 与 score 分离）",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/scorecard.py",
+        "line": 143,
+        "anchor": "def evaluate_constraints",
+        "line_text": "def evaluate_constraints("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_scorecard.py",
+        "name": "test_the_veto_does_not_change_what_a_candidate_is_worth"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/scorecard.py",
+        "line": 143,
+        "anchor": "def evaluate_constraints(",
+        "line_text": "def evaluate_constraints("
+      },
+      "note": "插件与上游一致：约束违反单独返回拒绝与 constraint 标识，不改变候选得分。"
+    },
+    {
+      "id": "C5",
+      "group": "C",
+      "group_title": "评分卡、归一化与结果",
+      "description": "未测量 criterion 不违反约束；垃圾数值经钳制不逃逸",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/scorecard.py",
+        "line": 208,
+        "anchor": "def _clamp",
+        "line_text": "def _clamp(value: float) -> float:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_scorecard.py",
+        "name": "test_an_unmeasured_criterion_cannot_violate_a_constraint"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/scorecard.py",
+        "line": 208,
+        "anchor": "def _clamp(",
+        "line_text": "def _clamp(value: float) -> float:"
+      },
+      "note": "插件与上游一致：未测量标准不判约束违反，异常数值钳制在合法区间。"
+    },
+    {
+      "id": "C6",
+      "group": "C",
+      "group_title": "评分卡、归一化与结果",
+      "description": "评分卡校验（criteria/weights/constraints/normalize 组合与阈值）",
+      "source": {
+        "file": "services/api/src/evolution/scorecard.ts",
+        "line": 276,
+        "anchor": "export function validateScorecard",
+        "line_text": "export function validateScorecard("
+      },
+      "test": {
+        "file": "services/api/src/evolution/scorecard.test.ts",
+        "name": "relative_to_baseline reads the baseline it is given, and nothing else"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/design.py",
+        "line": 30,
+        "anchor": "def validate(obj):",
+        "line_text": "def validate(obj):"
+      },
+      "note": "原版做法：TS validateScorecard 校验 criteria/weights/constraints/normalize；插件做法：design.validate 校验草案结构与代码，programs.card 生成并校验 scorecard 结构；结果相同：非法评分卡在运行前被拒，生成后的哈希与运行一致。"
+    },
+    {
+      "id": "C7",
+      "group": "C",
+      "group_title": "评分卡、归一化与结果",
+      "description": "TypeScript 与 Python 的评分/归一化结果逐用例一致",
+      "source": {
+        "file": "services/evolve/tests/test_scorecard.py",
+        "line": 46,
+        "anchor": "def test_python_and_typescript_score_a_candidate_identically",
+        "line_text": "def test_python_and_typescript_score_a_candidate_identically(case) -> None:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_scorecard.py",
+        "name": "test_python_and_typescript_score_a_candidate_identically"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/scorecard.py",
+        "line": 179,
+        "anchor": "def score_candidate(",
+        "line_text": "def score_candidate("
+      },
+      "note": "插件 scorecard.py 与上游逐项一致，保持 Python/TS 对照基线。"
+    },
+    {
+      "id": "C8",
+      "group": "C",
+      "group_title": "评分卡、归一化与结果",
+      "description": "outcome 保留原始测量值（rawCriteria），同名 score 不冲突",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/outcome.py",
+        "line": 109,
+        "anchor": "def build_outcome",
+        "line_text": "def build_outcome("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_outcome.py",
+        "name": "test_custom_script_keeps_the_raw_measurement_of_a_criterion_named_score"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/outcome.py",
+        "line": 112,
+        "anchor": "def build_outcome(",
+        "line_text": "def build_outcome("
+      },
+      "note": "插件 outcome.py 与上游一致并额外保留 gradingValues 等字段，rawCriteria 不丢失同名 score 原值。"
+    },
+    {
+      "id": "C9",
+      "group": "C",
+      "group_title": "评分卡、归一化与结果",
+      "description": "调度决策状态为纯函数：评价结果含 raw/normalized/gate/rollout 与拒绝类别",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/outcome.py",
+        "line": 153,
+        "anchor": "def normalized_criteria",
+        "line_text": "def normalized_criteria(metrics: Mapping[str, Any]) -> Dict[str, float]:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_outcome.py",
+        "name": "test_the_same_measurements_score_the_same_under_any_criterion_name"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/outcome.py",
+        "line": 156,
+        "anchor": "def normalized_criteria(",
+        "line_text": "def normalized_criteria(metrics: Mapping[str, Any]) -> Dict[str, float]:"
+      },
+      "note": "插件与上游一致：同一测量在不同 criterion 名称下归一化结果一致。"
+    },
+    {
+      "id": "D1",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "custom_script 在隔离目录以 __main__ 运行评估器并用 candidate 导入候选",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/script_domain.py",
+        "line": 141,
+        "anchor": "def script_domain",
+        "line_text": "def script_domain("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_script_domain.py",
+        "name": "test_the_candidate_is_importable_under_the_name_it_was_promised"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/script_domain.py",
+        "line": 169,
+        "anchor": "def script_domain(",
+        "line_text": "def script_domain("
+      },
+      "note": "原版做法：在隔离目录以 runpy 运行评估器，candidate 模块可导入；插件做法：同一 script_domain，新增可选 allowedImports 语法检查（仅在清单声明时启用）；结果相同：正常评估器的导入、分片读取与结果写出一致。"
+    },
+    {
+      "id": "D2",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "custom_script 只评分 SCIENCE_AGENT_SHARDS 指定分片，读取 SCIENCE_AGENT_RESULT",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/script_domain.py",
+        "line": 331,
+        "anchor": "def _run_evaluator",
+        "line_text": "def _run_evaluator("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_script_domain.py",
+        "name": "test_only_the_shards_it_was_given_are_scored"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/script_domain.py",
+        "line": 349,
+        "anchor": "def _run_evaluator(",
+        "line_text": "def _run_evaluator("
+      },
+      "note": "插件与上游一致：只评分 SCIENCE_AGENT_SHARDS 给定分片并读取 SCIENCE_AGENT_RESULT。"
+    },
+    {
+      "id": "D3",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "custom_script 候选 stdout 不影响结果；评估器崩溃归为运行故障而非坏候选",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/script_domain.py",
+        "line": 441,
+        "anchor": "def _last_result",
+        "line_text": "def _last_result(stdout: str) -> Optional[Dict[str, Any]]:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_script_domain.py",
+        "name": "test_a_candidate_printing_on_stdout_does_not_disturb_the_result"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/script_domain.py",
+        "line": 459,
+        "anchor": "def _last_result(",
+        "line_text": "def _last_result(stdout: str) -> Optional[Dict[str, Any]]:"
+      },
+      "note": "原版做法：忽略候选 stdout、评估器崩溃视为运行故障、error 进入下一轮改进提示；插件做法：同样解析结果文件并把异常归为运行故障，但改进提示对 error 做脱敏；结果相同：评分与故障分类一致，仅提示词不携带可能泄露答案的评估器原文（插件加固）。"
+    },
+    {
+      "id": "D4",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "custom_script 缺失/空评估器拒绝；无结果或诊断传递到改进提示",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/script_domain.py",
+        "line": 476,
+        "anchor": "def _diagnosis",
+        "line_text": "def _diagnosis(payload: Mapping[str, Any]) -> str:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_script_domain.py",
+        "name": "test_an_evaluator_that_writes_nothing_names_itself_rather_than_the_candidate"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/script_domain.py",
+        "line": 494,
+        "anchor": "def _diagnosis(",
+        "line_text": "def _diagnosis(payload: Mapping[str, Any]) -> str:"
+      },
+      "note": "插件与上游一致：无结果/空评估器时返回明确诊断，不记 0 分。"
+    },
+    {
+      "id": "D5",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "分片角色：同一种子同一槽位映射到分散用例，按 seed 洗牌",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/shard_roles.py",
+        "line": 52,
+        "anchor": "def cases_for",
+        "line_text": "def cases_for(slots: Sequence[int], total: int, seed: int = 0) -> Tuple[int, ...]:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_script_domain.py",
+        "name": "test_slots_are_translated_into_scattered_case_ids"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/shard_roles.py",
+        "line": 52,
+        "anchor": "def cases_for(",
+        "line_text": "def cases_for(slots: Sequence[int], total: int, seed: int = 0) -> Tuple[int, ...]:"
+      },
+      "note": "插件与上游一致：按 seed 的分散槽位映射到用例编号，同槽位稳定。"
+    },
+    {
+      "id": "D6",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "test_gate：冻结文件（含 runner）在候选运行前恢复，防改测试/删测试",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/test_gate_domain.py",
+        "line": 84,
+        "anchor": "def test_gate_domain",
+        "line_text": "def test_gate_domain("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_test_gate.py",
+        "name": "test_a_candidate_that_edits_the_tests_finds_them_restored"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/test_gate_domain.py",
+        "line": 84,
+        "anchor": "def test_gate_domain(",
+        "line_text": "def test_gate_domain("
+      },
+      "note": "插件与上游一致并额外在运行后复核冻结文件未被改写，防改测试/删测试。"
+    },
+    {
+      "id": "D7",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "test_gate：JUnit 报告解析为逐用例通过/失败；无报告是错误不是 0 分",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/test_gate_domain.py",
+        "line": 332,
+        "anchor": "def _read_junit",
+        "line_text": "def _read_junit(path: Path) -> Dict[str, bool]:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_test_gate.py",
+        "name": "test_a_junit_report_becomes_pass_or_fail_per_test"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/test_gate_domain.py",
+        "line": 335,
+        "anchor": "def _read_junit(",
+        "line_text": "def _read_junit(path: Path) -> Dict[str, bool]:"
+      },
+      "note": "原版做法：解析 JUnit XML，failure/error 记为失败，skipped 记为通过；插件做法：同样解析 JUnit，但拒绝 skipped、重复/空用例、DOCTYPE、软链与超大报告并给出明确错误；结果相同：正常完整测试套件的通过率一致；畸形或不完整报告在插件中更严格地拒绝（插件安全策略）。"
+    },
+    {
+      "id": "D8",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "test_gate：rollout/gate/test 用例组按种子分组且互不重叠",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/test_gate_domain.py",
+        "line": 365,
+        "anchor": "def _roles",
+        "line_text": "def _roles(measure: Mapping[str, Any]) -> Dict[str, List[int]]:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_test_gate.py",
+        "name": "test_rollout_gate_and_test_groups_do_not_overlap"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/test_gate_domain.py",
+        "line": 376,
+        "anchor": "def _roles(",
+        "line_text": "def _roles(measure: Mapping[str, Any]) -> Dict[str, List[int]]:"
+      },
+      "note": "插件与上游一致：rollout/gate/test 用例组按种子划分且互不重叠。"
+    },
+    {
+      "id": "D9",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "dataset_metric：mae/rmse/r2/accuracy/seconds 指标定义与支持校验",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/measurement.py",
+        "line": 115,
+        "anchor": "def supported_metric",
+        "line_text": "def supported_metric(name: str) -> bool:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_measurement.py",
+        "name": "test_metrics_agree_with_their_definitions"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/measurement.py",
+        "line": 115,
+        "anchor": "def supported_metric(",
+        "line_text": "def supported_metric(name: str) -> bool:"
+      },
+      "note": "插件与上游一致：支持 mae/rmse/r2/accuracy/seconds 的定义与判定。"
+    },
+    {
+      "id": "D10",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "dataset_metric：缺少数据集/缺 gate 分片/不支持指标时明确拒绝",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/measurement.py",
+        "line": 154,
+        "anchor": "def load_dataset",
+        "line_text": "def load_dataset(root: Optional[str], scorecard: Mapping[str, Any]) -> Dataset:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_measurement.py",
+        "name": "test_a_dataset_missing_gate_shards_is_refused"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/measurement.py",
+        "line": 154,
+        "anchor": "def load_dataset(",
+        "line_text": "def load_dataset(root: Optional[str], scorecard: Mapping[str, Any]) -> Dataset:"
+      },
+      "note": "插件与上游一致：缺少数据集、缺 gate 分片或指标不支持时拒绝。"
+    },
+    {
+      "id": "D11",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "dataset_metric：按行分片测量，候选返回 NaN/预测数不符判失败",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/measurement.py",
+        "line": 292,
+        "anchor": "def measure_shards",
+        "line_text": "def measure_shards("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_measurement.py",
+        "name": "test_a_candidate_returning_nan_is_a_failure_not_a_score"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/measurement.py",
+        "line": 292,
+        "anchor": "def measure_shards(",
+        "line_text": "def measure_shards("
+      },
+      "note": "插件与上游一致：按行分片测量，NaN 或预测数不符判失败。"
+    },
+    {
+      "id": "D12",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "测量执行：多个 criterion 共享同数据集时每分片只执行一次，rollout 与 gate 分开测量",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/measurement.py",
+        "line": 249,
+        "anchor": "class Measurement",
+        "line_text": "class Measurement:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_measurement.py",
+        "name": "test_two_criteria_over_one_dataset_cost_one_execution_per_shard"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/measurement.py",
+        "line": 249,
+        "anchor": "class Measurement:",
+        "line_text": "class Measurement:"
+      },
+      "note": "插件与上游一致：多 criterion 共享数据集执行，rollout/gate 分开测量。"
+    },
+    {
+      "id": "D13",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "数据集分片规划：同种子同切分、确定性洗牌、角色顺序、样本不足拒绝",
+      "source": {
+        "file": "services/api/src/evolution/dataset.ts",
+        "line": 18,
+        "anchor": "The split is decided",
+        "line_text": "* The split is decided **here** and read there. The sidecar consumes a manifest"
+      },
+      "test": {
+        "file": "services/api/src/evolution/dataset.test.ts",
+        "name": "the same seed stages the same split"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/datasets.py",
+        "line": 16,
+        "anchor": "def settings(",
+        "line_text": "def settings(m):"
+      },
+      "note": "原版做法：API dataset.ts 按种子洗牌并分配 rollout/gate/test 分片；插件做法：datasets.py/programs.split_rules 以同样的种子与分片规则生成 CSV 分片；结果相同：同种子切分稳定、角色不重叠、样本不足拒绝。"
+    },
+    {
+      "id": "D14",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "llm_judge：盲评样本取中位数，离散度超阈值记为不可判定而非 0 分",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/judge_domain.py",
+        "line": 74,
+        "anchor": "def judge_domain",
+        "line_text": "def judge_domain("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_judge_domain.py",
+        "name": "test_the_median_decides_not_a_single_sample"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/judge_domain.py",
+        "line": 79,
+        "anchor": "def judge_domain(",
+        "line_text": "def judge_domain("
+      },
+      "note": "原版做法：llm_judge 取中位数，离散度超阈值记不可判定；插件做法：同一实现可选 stddev 离散度并限制并发 4（文本提案固定 stddev 0.2）；结果相同：盲评中位数、离散拒绝与不可判定语义一致。"
+    },
+    {
+      "id": "D15",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "llm_judge：评分回复转数字、越界钳制、空候选不付费、仅展示量表和候选",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/judge_domain.py",
+        "line": 244,
+        "anchor": "def _first_number",
+        "line_text": "def _first_number(reply: str, low: float, high: float) -> Optional[float]:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_judge_domain.py",
+        "name": "test_a_judge_answering_outside_the_scale_is_clamped_not_believed"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/judge_domain.py",
+        "line": 278,
+        "anchor": "def _first_number(",
+        "line_text": "def _first_number(reply: str, low: float, high: float) -> Optional[float]:"
+      },
+      "note": "插件与上游一致：评分回复转数字、越界钳制、空候选不付费、仅展示量表和候选。"
+    },
+    {
+      "id": "D16",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "llm_judge：候选取 fenced 文本块/未围栏文本，采用最长块避免收进解释",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/text_candidate.py",
+        "line": 38,
+        "anchor": "def extract_text",
+        "line_text": "def extract_text(reply: str) -> Tuple[str, str]:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_judge_domain.py",
+        "name": "test_the_longest_block_wins_so_an_explanation_is_not_adopted"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/text_candidate.py",
+        "line": 38,
+        "anchor": "def extract_text(",
+        "line_text": "def extract_text(reply: str) -> Tuple[str, str]:"
+      },
+      "note": "插件与上游一致：提取 fenced/未围栏文本并选择最长块。"
+    },
+    {
+      "id": "D17",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "npu_job：固定程序在会话选定 Runner/NPU 上执行，候选作为数据，签名请求",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/npu_job.py",
+        "line": 226,
+        "anchor": "def npu_domain",
+        "line_text": "def npu_domain("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_npu_direction.py",
+        "name": "test_a_directed_search_rejects_a_free_edit_and_a_fixed_field"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 297,
+        "anchor": "清单无效。请提供 objective、baseline、evaluator",
+        "line_text": "\"清单无效。请提供 objective、baseline、evaluator（数据集模式改用 datasetPath、targetColumn、metric 和 split），候选数应等于预算（1–40），指标范围必须递增。\""
+      },
+      "note": "需宿主提供：会话选定的远端 Runner/NPU 作业提交、状态与取消接口（WorkSwarm 插件 ops/RPC 未向系统插件开放 Runner 作业）。插件现状：vendored npu_job.py 存在，但 programs.py 只支持 custom_script/dataset_metric/test_gate，无 npu_job 入口。"
+    },
+    {
+      "id": "D18",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "npu_job：缺失/非数值结果不记 0；结果解释与搜索分数字段映射",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/npu_job.py",
+        "line": 78,
+        "anchor": "def interpret_npu_job",
+        "line_text": "def interpret_npu_job("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_npu_direction.py",
+        "name": "test_a_missing_or_non_npu_result_is_not_stored_as_zero"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 297,
+        "anchor": "清单无效。请提供 objective、baseline、evaluator",
+        "line_text": "\"清单无效。请提供 objective、baseline、evaluator（数据集模式改用 datasetPath、targetColumn、metric 和 split），候选数应等于预算（1–40），指标范围必须递增。\""
+      },
+      "note": "需宿主提供：同 D17，NPU 作业结果解释需要真实 Runner 作业返回与签名请求通道。插件现状：npu_job.interpret_npu_job 代码在包内但不可达。"
+    },
+    {
+      "id": "D19",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "evaluator_support：带超时的子进程调用、只给候选自身副本、记录失败行号",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/evaluator_support.py",
+        "line": 182,
+        "anchor": "def call_with_deadline",
+        "line_text": "def call_with_deadline(func: Any, *args: Any, timeout: float, **kwargs: Any) -> Any:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_evaluator_support.py",
+        "name": "test_a_call_that_never_returns_is_stopped_before_the_deadline_is_reported"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/evaluator_support.py",
+        "line": 182,
+        "anchor": "def call_with_deadline(",
+        "line_text": "def call_with_deadline(func: Any, *args: Any, timeout: float, **kwargs: Any) -> Any:"
+      },
+      "note": "插件与上游一致：带超时空进程调用、只传候选自身副本、记录失败行号。"
+    },
+    {
+      "id": "D20",
+      "group": "D",
+      "group_title": "评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）",
+      "description": "evaluator_support：父进程消失时结束孤儿评估器，Windows/Linux 分别处理",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/evaluator_support.py",
+        "line": 459,
+        "anchor": "def _guard_against_an_orphaned_call",
+        "line_text": "def _guard_against_an_orphaned_call(parent: int) -> None:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_evaluator_support.py",
+        "name": "test_each_call_is_recorded_so_a_deadline_can_be_observed"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/evaluator_support.py",
+        "line": 459,
+        "anchor": "def _guard_against_an_orphaned_call(",
+        "line_text": "def _guard_against_an_orphaned_call(parent: int) -> None:"
+      },
+      "note": "插件与上游一致：父进程消失时结束孤儿评估器，区分 Windows/Linux。"
+    },
+    {
+      "id": "E1",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "RunSpec 与 Engine 协议：算法、预算、评分卡、shards、沙箱、模型代理入口",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/engine.py",
+        "line": 49,
+        "anchor": "class RunSpec",
+        "line_text": "class RunSpec:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_puct_engine.py",
+        "name": "test_a_search_emits_the_sequence_the_rest_of_the_system_reads"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/engine.py",
+        "line": 49,
+        "anchor": "class RunSpec:",
+        "line_text": "class RunSpec:"
+      },
+      "note": "插件 engine.py 与上游一致（仅新增可选 on_import_rejected 回调用于导入检查报告）。"
+    },
+    {
+      "id": "E2",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "PUCT 引擎主循环：选择、扩展、评估、合并，输出完整事件序列",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/puct_engine.py",
+        "line": 166,
+        "anchor": "class PuctEngine",
+        "line_text": "class PuctEngine:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_puct_engine.py",
+        "name": "test_the_winner_is_measured_once_on_shards_that_took_no_part"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/puct_engine.py",
+        "line": 183,
+        "anchor": "class PuctEngine:",
+        "line_text": "class PuctEngine:"
+      },
+      "note": "插件 puct_engine.py 与上游同源，主循环、事件与约束处理一致。"
+    },
+    {
+      "id": "E3",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "PUCT：失败候选仍进入树并计合法节点，不改变后续 rank 分母",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/puct_engine.py",
+        "line": 726,
+        "anchor": "def _node",
+        "line_text": "def _node(self, payload: Dict[str, Any]) -> None:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_puct_engine.py",
+        "name": "test_a_failed_candidate_still_enters_the_tree"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/puct_engine.py",
+        "line": 761,
+        "anchor": "def _node(",
+        "line_text": "def _node(self, payload: Dict[str, Any]) -> None:"
+      },
+      "note": "插件与上游一致：失败候选仍入树，不改变后续 rank 分母。"
+    },
+    {
+      "id": "E4",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "PUCT：约束违反为带 constraint 名称的拒绝，非普通失败",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/puct_engine.py",
+        "line": 673,
+        "anchor": "def on_event",
+        "line_text": "def on_event(self, kind: str, payload: Dict[str, Any]) -> None:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_puct_engine.py",
+        "name": "test_a_constraint_violation_is_a_refusal_that_names_the_constraint"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/puct_engine.py",
+        "line": 707,
+        "anchor": "def on_event(",
+        "line_text": "def on_event(self, kind: str, payload: Dict[str, Any]) -> None:"
+      },
+      "note": "插件与上游一致：约束违反以 constraint 标识拒绝，非普通失败。"
+    },
+    {
+      "id": "E5",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "PUCT：空回复/思考截断/超时分别归因，空回复不是 0 分节点",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/puct_engine.py",
+        "line": 636,
+        "anchor": "def note_empty",
+        "line_text": "def note_empty(self, iteration: int) -> None:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_puct_engine.py",
+        "name": "test_an_empty_reply_is_an_invalid_node_not_a_node_that_scored_zero"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/puct_engine.py",
+        "line": 670,
+        "anchor": "def note_empty(",
+        "line_text": "def note_empty(self, iteration: int) -> None:"
+      },
+      "note": "原版做法：按输出 token 上限与空回复区分原因并记录 empty 节点；插件做法：同一逻辑，原因文案改由引擎 reporter 根据 usage 生成，并附带 reasoning tokens 说明；结果相同：空回复为 invalid 节点、非 0 分，截断原因可读。"
+    },
+    {
+      "id": "E6",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "PUCT：探索参数 cPuct 与 priorExponent（模型 PROMISE 评分），默认与上游逐位一致",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/puct_engine.py",
+        "line": 1381,
+        "anchor": "def _prior_exponent",
+        "line_text": "def _prior_exponent(options: Dict[str, Any]) -> float:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_prior.py",
+        "name": "test_the_default_is_upstream_to_the_floating_point_bit"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/puct_engine.py",
+        "line": 1423,
+        "anchor": "def _prior_exponent(",
+        "line_text": "def _prior_exponent(options: Dict[str, Any]) -> float:"
+      },
+      "note": "插件与上游一致：cPuct 与 priorExponent 默认行为逐位一致，PROMISE 评分读取沿用。"
+    },
+    {
+      "id": "E7",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "PUCT：token 预算停止仍做最终 held-out 复评并保留真实停止原因",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/puct_engine.py",
+        "line": 961,
+        "anchor": "def _final_held_out",
+        "line_text": "def _final_held_out("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_puct_engine.py",
+        "name": "test_a_token_budget_stop_still_scores_the_winner_on_the_held_out_shards"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/puct_engine.py",
+        "line": 996,
+        "anchor": "def _final_held_out(",
+        "line_text": "def _final_held_out("
+      },
+      "note": "原版做法：token 预算停止仍做最终 held-out 复评并保留预算停止原因；插件做法：同一逻辑并新增 _merge_domain 在预算停止后完成已提交候选的本地计分；结果相同：预算停止保留已评估候选与复评分数，停止原因不被 max_iters 覆盖。"
+    },
+    {
+      "id": "E8",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "PUCT：用户停止/墙钟停止不做事后复评；评估中停止记为未评估",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/puct_engine.py",
+        "line": 659,
+        "anchor": "def _cancellation_reason",
+        "line_text": "def _cancellation_reason(self) -> str:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_puct_engine.py",
+        "name": "test_a_user_stop_is_obeyed_without_a_final_evaluation"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/puct_engine.py",
+        "line": 693,
+        "anchor": "def _cancellation_reason(",
+        "line_text": "def _cancellation_reason(self) -> str:"
+      },
+      "note": "插件与上游一致：用户/墙钟停止不做最终复评，评估中停止记为未评估。"
+    },
+    {
+      "id": "E9",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "PUCT：并行 worker 批次（每批同步派发，slot 预留，聚合本地计分）",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/puct_engine.py",
+        "line": 1226,
+        "anchor": "def _stages_rows",
+        "line_text": "def _stages_rows(mode: str) -> bool:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_puct_engine.py",
+        "name": "test_a_wall_clock_stop_is_obeyed_without_a_final_evaluation"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/puct_engine.py",
+        "line": 1268,
+        "anchor": "def _stages_rows(",
+        "line_text": "def _stages_rows(mode: str) -> bool:"
+      },
+      "note": "原版做法：多 worker 按批次同步派发、预留访问计数；插件做法：同一批次逻辑，并为 >4 worker 追加 rotate_rollouts 让 4 个 rollout 分片轮转；结果相同：并行批次与节点计数一致，冲突树可选保真度一致。"
+    },
+    {
+      "id": "E10",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "PUCT：委托 vendor FlatPuct/Tree，选择与回传与上游 futs 一致",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/vendor/puct/search.py",
+        "line": 77,
+        "anchor": "class PuctStrategy",
+        "line_text": "class PuctStrategy:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_puct_fidelity.py",
+        "name": "test_puct_matches_the_upstream_unit_test"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/vendor/puct/search.py",
+        "line": 78,
+        "anchor": "class PuctStrategy:",
+        "line_text": "class PuctStrategy:"
+      },
+      "note": "插件 vendor PuctStrategy/FlatPuct 与上游一致（仅依赖改为内置 agentdescent）。"
+    },
+    {
+      "id": "E11",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "PUCT：只选择 rank 与 PUCT 公式，单节点 rank=0.5，visit 绝对计数",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/vendor/puct/tree.py",
+        "line": 98,
+        "anchor": "class PuctTree",
+        "line_text": "class PuctTree(Tree[Node]):"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_puct_fidelity.py",
+        "name": "test_a_lone_node_ranks_one_half"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/vendor/puct/tree.py",
+        "line": 99,
+        "anchor": "class PuctTree(",
+        "line_text": "class PuctTree(Tree[Node]):"
+      },
+      "note": "插件与上游一致：单节点 rank 0.5、PUCT 公式与绝对 visit 计数。"
+    },
+    {
+      "id": "E12",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "PUCT：沙箱能力门禁（bwrap/seatbelt/direct），无后端拒绝而非无隔离运行",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/vendor/puct/sandbox.py",
+        "line": 146,
+        "anchor": "def detect_local_capability",
+        "line_text": "def detect_local_capability() -> SandboxCapability:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_puct_sandbox.py",
+        "name": "test_no_backend_refuses_rather_than_running_unconfined"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/vendor/puct/sandbox.py",
+        "line": 146,
+        "anchor": "def detect_local_capability(",
+        "line_text": "def detect_local_capability() -> SandboxCapability:"
+      },
+      "note": "原版做法：探测 bwrap/seatbelt/direct 并按后端构建隔离命令；插件做法：同一探测，dataset 模式额外复制 CSV 到 scratch、bwrap 用 unshare-pid 且只读绑定系统目录；结果相同：隔离边界与无后端拒绝一致，数据集真值文件不被候选访问（更严格）。"
+    },
+    {
+      "id": "E13",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "OpenEvolve 引擎：岛屿归档主循环与 selected/seeded/expanded/evaluated/inserted/migrated 事件",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/openevolve_engine.py",
+        "line": 98,
+        "anchor": "class OpenEvolveEngine",
+        "line_text": "class OpenEvolveEngine:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_openevolve_engine.py",
+        "name": "test_inserted_emits_events_inserted"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/openevolve_engine.py",
+        "line": 99,
+        "anchor": "class OpenEvolveEngine:",
+        "line_text": "class OpenEvolveEngine:"
+      },
+      "note": "插件与上游同源（依赖改为内置 agentdescent，保留完整岛屿归档与事件）。"
+    },
+    {
+      "id": "E14",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "OpenEvolve：depth 沿父链而非迭代序号；未知父节点 depth=0",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/openevolve_engine.py",
+        "line": 827,
+        "anchor": "def _attempt_depth",
+        "line_text": "def _attempt_depth(self, iteration: int) -> int:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_openevolve_engine.py",
+        "name": "test_expanded_depth_is_ancestry_not_the_iteration_ordinal"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/openevolve_engine.py",
+        "line": 831,
+        "anchor": "def _attempt_depth(",
+        "line_text": "def _attempt_depth(self, iteration: int) -> int:"
+      },
+      "note": "插件与上游一致：depth 沿父链计算，未知父节点为 0。"
+    },
+    {
+      "id": "E15",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "OpenEvolve：单 worker serial、多 worker async 模式选择与拒绝未知模式",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/openevolve_engine.py",
+        "line": 355,
+        "anchor": "def _mode",
+        "line_text": "def _model_call("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_openevolve_engine.py",
+        "name": "test_mode_defaults_to_async_for_many_workers"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/openevolve_engine.py",
+        "line": 937,
+        "anchor": "def _mode(",
+        "line_text": "def _mode(spec: RunSpec) -> str:"
+      },
+      "note": "插件与上游一致：单 worker serial、多 worker async、未知模式拒绝。"
+    },
+    {
+      "id": "E16",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "OpenEvolve：全部失败判 failed、分数全同给出告警、停止原因记录",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/openevolve_engine.py",
+        "line": 692,
+        "anchor": "def finish",
+        "line_text": "def finish(self, status: str, *, test_score: Optional[float] = None) -> None:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_openevolve_engine.py",
+        "name": "test_finish_carries_why_the_run_stopped_early"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/openevolve_engine.py",
+        "line": 696,
+        "anchor": "def finish(",
+        "line_text": "def finish(self, status: str, *, test_score: Optional[float] = None) -> None:"
+      },
+      "note": "原版做法：全失败判 failed、分数全同告警、停止原因写入终态；插件做法：同一逻辑，空回复原因由 reporter 统一生成（含 reasoning tokens）；结果相同：终态、告警与 stopReason 语义一致。"
+    },
+    {
+      "id": "E17",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "OpenEvolve 适配器与上游一致（组合指标、basin 阈值、源代码导入校验）",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/vendor/openevolve/search.py",
+        "line": 34,
+        "anchor": "class",
+        "line_text": "from dataclasses import dataclass, field"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_openevolve_fidelity.py",
+        "name": "test_combined_metrics_weights_and_basin_multiplier"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/vendor/openevolve/search.py",
+        "line": 84,
+        "anchor": "class OpenEvolveStrategy:",
+        "line_text": "class OpenEvolveStrategy:"
+      },
+      "note": "原版做法：上游 OpenEvolveStrategy 归档/选择/合并与组合指标；插件做法：同一实现，依赖指向内置 agentdescent，并增加不可判定盲评的基线重试/失败处理；结果相同：正常搜索的选择、岛屿迁移与分数映射一致。"
+    },
+    {
+      "id": "E18",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "Stub 引擎：确定性事件序列、可复现的拒绝与终态",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/stub_engine.py",
+        "line": 77,
+        "anchor": "class StubEngine",
+        "line_text": "class StubEngine:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_stub_engine.py",
+        "name": "test_the_sequence_is_the_documented_shape"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/stub_engine.py",
+        "line": 77,
+        "anchor": "class StubEngine:",
+        "line_text": "class StubEngine:"
+      },
+      "note": "插件与上游一致：确定性事件序列与拒绝模拟。"
+    },
+    {
+      "id": "E19",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "事件流 EventStream：严格递增 sequence、有限数值过滤、NDJSON 编码",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/events.py",
+        "line": 65,
+        "anchor": "class EventStream",
+        "line_text": "class EventStream:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_stub_engine.py",
+        "name": "test_the_whole_stream_is_strict_json"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/events.py",
+        "line": 65,
+        "anchor": "class EventStream:",
+        "line_text": "class EventStream:"
+      },
+      "note": "原版做法：EventStream 递增 sequence、过滤非有限数、NDJSON 编码；插件做法：同一实现，并按插件精度策略保留原始浮点不再 round 到 6 位（避免极小误差指标变 0）；结果相同：序列号、字段与 JSON 可解析性一致，小指标精度更高。"
+    },
+    {
+      "id": "E20",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "完成度/接受证据：paired gate evidence 二项符号检验与 verdict",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/acceptance.py",
+        "line": 66,
+        "anchor": "def paired_evidence",
+        "line_text": "def paired_evidence("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_acceptance.py",
+        "name": "test_eight_wins_and_no_losses_is_established"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/acceptance.py",
+        "line": 66,
+        "anchor": "def paired_evidence(",
+        "line_text": "def paired_evidence("
+      },
+      "note": "插件与上游一致：paired gate evidence 二项符号检验与 verdict。"
+    },
+    {
+      "id": "E21",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "定向编辑记忆：重复编辑不占槽、故障重试上限、回退访问计数",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/directed_memory.py",
+        "line": 72,
+        "anchor": "class EditMemory",
+        "line_text": "class EditMemory:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_npu_direction.py",
+        "name": "test_a_fixed_field_is_rejected_before_scoring_and_not_as_zero"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/directed_memory.py",
+        "line": 72,
+        "anchor": "class EditMemory:",
+        "line_text": "class EditMemory:"
+      },
+      "note": "插件与上游一致：EditMemory 重复编辑/故障计数/回退 visit；入口暴露差距见 B12/B13。"
+    },
+    {
+      "id": "E22",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "定向搜索约束：仅允许可编辑字段，基线外字段编辑被拒",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/direction.py",
+        "line": 89,
+        "anchor": "def bound_domain",
+        "line_text": "def bound_domain(domain: Domain, baseline_code: str, direction: Optional[Mapping[str, Any]]) -> Domain:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_npu_direction.py",
+        "name": "test_a_directed_search_rejects_a_free_edit_and_a_fixed_field"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/direction.py",
+        "line": 89,
+        "anchor": "def bound_domain(",
+        "line_text": "def bound_domain(domain: Domain, baseline_code: str, direction: Optional[Mapping[str, Any]]) -> Domain:"
+      },
+      "note": "插件与上游一致：定向编辑约束仅允许 editable 字段；入口暴露差距见 B12/B13。"
+    },
+    {
+      "id": "E23",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "变异提示词：携带评分标准、约束、近期历史、失败反馈与修复提示",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/prompt.py",
+        "line": 137,
+        "anchor": "def mutation_prompt",
+        "line_text": "def mutation_prompt("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_script_domain.py",
+        "name": "test_every_code_template_asks_for_one_change_not_a_rewrite"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/prompt.py",
+        "line": 137,
+        "anchor": "def mutation_prompt(",
+        "line_text": "def mutation_prompt("
+      },
+      "note": "原版做法：变异提示词携带评分标准、约束、近期历史、失败反馈；插件做法：同一 prompt 实现，script_domain 对失败反馈脱敏、基线契约使用固定接口说明；结果相同：候选改进仍以评分标准、约束和历史为依据，回答不被评估器原文污染（插件加固）。"
+    },
+    {
+      "id": "E24",
+      "group": "E",
+      "group_title": "搜索引擎与事件",
+      "description": "候选源码存储：按 runId+codeHash 内容寻址读取候选源码与沙箱运行",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/candidates.py",
+        "line": 61,
+        "anchor": "class CandidateStore",
+        "line_text": "class CandidateStore:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_puct_sandbox.py",
+        "name": "test_candidate_sources_are_addressed_by_content"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/candidates.py",
+        "line": 61,
+        "anchor": "class CandidateStore:",
+        "line_text": "class CandidateStore:"
+      },
+      "note": "原版做法：候选源码按 runId+sha 内容寻址保存与读取；插件做法：同一 CandidateStore，dataset 评估时把 train/test CSV 复制进 scratch 而不是挂载数据目录；结果相同：内容寻址读写一致，数据集真值隔离更强。"
+    },
+    {
+      "id": "F1",
+      "group": "F",
+      "group_title": "预算、中断、完成与依赖",
+      "description": "运行预算上限：每调用 token 下限随算法与 thinking 而变，安静运行用工作上限",
+      "source": {
+        "file": "packages/schema/src/evolve-budget.ts",
+        "line": 69,
+        "anchor": "export const EVOLVE_MIN_TOKENS_PER_CALL",
+        "line_text": "export const EVOLVE_MIN_TOKENS_PER_CALL: Record<string, { thinking: number; quiet: number }> = {"
+      },
+      "test": {
+        "file": "packages/schema/src/evolve-budget.test.ts",
+        "name": "the run limits the dialog states are the ones the server applies"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 40,
+        "anchor": "EXTENDED = {\"puct\": 96_000",
+        "line_text": "EXTENDED = {\"puct\": 96_000, \"openevolve\": 128_000}"
+      },
+      "note": "原版做法：evolve-budget.ts 定义每算法 thinking/quiet 调用上限；插件做法：programs.EXTENDED + budget() 与 agent_tools.get_evolve_budget 给出同数值；结果相同：PUCT 96k、OpenEvolve 128k、安静 16k 与扩展上限一致。"
+    },
+    {
+      "id": "F2",
+      "group": "F",
+      "group_title": "预算、中断、完成与依赖",
+      "description": "预算固定项：扩展 1–40、worker 1–8、总 token 600000、总时长 7200 秒、候选超时 180 秒",
+      "source": {
+        "file": "packages/schema/src/evolve-budget.ts",
+        "line": 46,
+        "anchor": "export const EVOLVE_MAX_TOKENS",
+        "line_text": "export const EVOLVE_MAX_TOKENS = 600_000;"
+      },
+      "test": {
+        "file": "packages/schema/src/evolve-budget.test.ts",
+        "name": "only a run-budget name gets the reference hint"
+      },
+      "verdict": "可直接补齐",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 764,
+        "anchor": "candidate_timeout_seconds=8,",
+        "line_text": "candidate_timeout_seconds=8,"
+      },
+      "note": "差距：原版固定 EVOLVE_CANDIDATE_TIMEOUT_SECONDS=180 秒、扩展 1–40、worker 1–8、总量 600000、总时长 7200 秒；插件除候选单次评估限时 8 秒（programs/gates/datasets 多处硬编码 8）外其余一致。计划：后续项（改 180 需回归全部评估器测试并确认产品超时策略）。"
+    },
+    {
+      "id": "F3",
+      "group": "F",
+      "group_title": "预算、中断、完成与依赖",
+      "description": "模型补全请求：瞬态 HTTP 重试、429 Retry-After、断流重试与不重复计费",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/completion.py",
+        "line": 86,
+        "anchor": "def completion_for",
+        "line_text": "def completion_for("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_completion.py",
+        "name": "test_transient_http_failure_retries_then_succeeds"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/completion.py",
+        "line": 101,
+        "anchor": "def completion_for(",
+        "line_text": "def completion_for("
+      },
+      "note": "原版做法：瞬态 HTTP 重试、断流重试且不重复计费；插件做法：同一 completion，另支持 429 Retry-After 与 reasoning token 统计；结果相同：重试预算、失败归因与用量计费语义一致，429 限流处理更完整。"
+    },
+    {
+      "id": "F4",
+      "group": "F",
+      "group_title": "预算、中断、完成与依赖",
+      "description": "停止原因归一化（user/budget/disconnect）与 StopGate 传递",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/cancellation.py",
+        "line": 180,
+        "anchor": "class StopGate",
+        "line_text": "class StopGate:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_server.py",
+        "name": "test_a_stop_request_carries_its_cause_into_the_engine"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/cancellation.py",
+        "line": 180,
+        "anchor": "class StopGate:",
+        "line_text": "class StopGate:"
+      },
+      "note": "插件与上游一致：停止原因归一化与 StopGate 传递；插件 Gate 在评估中额外检查用户取消。"
+    },
+    {
+      "id": "F5",
+      "group": "F",
+      "group_title": "预算、中断、完成与依赖",
+      "description": "停止后不再发模型请求/不再开始评估；预算停止保留收尾复评",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/cancellation.py",
+        "line": 129,
+        "anchor": "def stop_allows_finalization",
+        "line_text": "def stop_allows_finalization(should_stop: Optional[Callable[[], bool]]) -> bool:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_server.py",
+        "name": "test_a_stopped_run_sends_no_further_model_requests"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/cancellation.py",
+        "line": 129,
+        "anchor": "def stop_allows_finalization(",
+        "line_text": "def stop_allows_finalization(should_stop: Optional[Callable[[], bool]]) -> bool:"
+      },
+      "note": "插件与上游一致：停止后不再请求/评估，预算停止允许收尾复评。"
+    },
+    {
+      "id": "F6",
+      "group": "F",
+      "group_title": "预算、中断、完成与依赖",
+      "description": "丢失扩展统计：仅可重试的提供者错误计入 droppedExpansions 并带原始原因",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/outcome.py",
+        "line": 137,
+        "anchor": "def raw_measurements",
+        "line_text": "def raw_measurements(metrics: Mapping[str, Any]) -> Dict[str, float]:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_dropped_expansions.py",
+        "name": "test_the_terminal_event_carries_the_count_and_the_raw_reasons"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/outcome.py",
+        "line": 140,
+        "anchor": "def raw_measurements(",
+        "line_text": "def raw_measurements(metrics: Mapping[str, Any]) -> Dict[str, float]:"
+      },
+      "note": "原版做法：与 completion/proxy 协作统计 droppedExpansions 与原因并写入终态事件；插件做法：引擎侧同一统计字段写入 search_finished，programs.run/experiment.summary/面板透出 droppedExpansions 与 droppedReasons（c5）；结果相同：丢失扩展计数与原始原因可达 UI。"
+    },
+    {
+      "id": "F7",
+      "group": "F",
+      "group_title": "预算、中断、完成与依赖",
+      "description": "候选依赖预置：按包名检查缺失、拒绝可重定向来源的参数注入",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/provision.py",
+        "line": 114,
+        "anchor": "def ensure",
+        "line_text": "def ensure(packages: Sequence[str]) -> Tuple[List[str], str]:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_provision.py",
+        "name": "test_anything_that_could_redirect_where_a_package_comes_from_is_refused"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/provision.py",
+        "line": 114,
+        "anchor": "def ensure(",
+        "line_text": "def ensure(packages: Sequence[str]) -> Tuple[List[str], str]:"
+      },
+      "note": "插件与上游一致：依赖包名检查、拒绝可重定向来源参数；插件另以 runtime_env 管理私有 venv/内置环境。"
+    },
+    {
+      "id": "F8",
+      "group": "F",
+      "group_title": "预算、中断、完成与依赖",
+      "description": "可中止子进程：停止时杀掉整个进程树，超时仍生效",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/sandbox_run.py",
+        "line": 54,
+        "anchor": "def run_killable",
+        "line_text": "def run_killable("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_sandbox_run.py",
+        "name": "test_a_stop_kills_what_the_process_spawned"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/sandbox_run.py",
+        "line": 54,
+        "anchor": "def run_killable(",
+        "line_text": "def run_killable("
+      },
+      "note": "插件与上游一致：可中止子进程杀进程树、超时生效。"
+    },
+    {
+      "id": "F9",
+      "group": "F",
+      "group_title": "预算、中断、完成与依赖",
+      "description": "内部服务令牌鉴权（Bearer，仅环回）",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/auth.py",
+        "line": 31,
+        "anchor": "def require_internal_token",
+        "line_text": "def require_internal_token("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_server.py",
+        "name": "test_the_token_is_enforced_when_configured"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_client.py",
+        "line": 104,
+        "anchor": "async def verified_channel(",
+        "line_text": "async def verified_channel(host, kind, payload):"
+      },
+      "note": "原版做法：边车 HTTP 环回用 Bearer 内部令牌鉴权；插件做法：MCP stdio 由宿主托管，插件用一次性 48 位 ticket 文件（0600、单次消费、过期）提交运行，并在 verified_channel 校验服务工具与版本；结果相同：只有已授权、版本匹配的当前会话可进入引擎，未授权请求无法直接触达。"
+    },
+    {
+      "id": "F10",
+      "group": "F",
+      "group_title": "预算、中断、完成与依赖",
+      "description": "日志脱敏：凭证/Authorization 在日志消息中被替换",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/logging_config.py",
+        "line": 44,
+        "anchor": "class _RedactingFormatter",
+        "line_text": "class _RedactingFormatter(logging.Formatter):"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_logging_config.py",
+        "name": "test_credentials_are_redacted_from_log_messages"
+      },
+      "verdict": "一致",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/sciencediscovery_evolve/logging_config.py",
+        "line": 44,
+        "anchor": "class _RedactingFormatter(logging.Formatter):",
+        "line_text": "class _RedactingFormatter(logging.Formatter):"
+      },
+      "note": "插件与上游一致：日志中凭证与 Authorization 脱敏。"
+    },
+    {
+      "id": "G1",
+      "group": "G",
+      "group_title": "边车 HTTP 服务与事件流",
+      "description": "GET /health 返回状态与运行中数量，无需鉴权",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/server.py",
+        "line": 198,
+        "anchor": "def health",
+        "line_text": "def health() -> dict[str, str]:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_server.py",
+        "name": "test_health_needs_no_auth"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_server.py",
+        "line": 146,
+        "anchor": "async def engine_status(",
+        "line_text": "async def engine_status(algorithm: str = \"puct\") -> dict[str, Any]:"
+      },
+      "note": "原版做法：GET /health 无鉴权返回状态与运行中数量；插件做法：MCP 工具 engine_status 按算法加载引擎并返回 version/ready，setup_sd.check_tools 调用自检；结果相同：宿主和插件能在提交前确认引擎就绪与版本。"
+    },
+    {
+      "id": "G2",
+      "group": "G",
+      "group_title": "边车 HTTP 服务与事件流",
+      "description": "POST /runs 以请求连接作为运行存活信号，按 NDJSON 流式返回事件",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/server.py",
+        "line": 247,
+        "anchor": "def start_run",
+        "line_text": "def start_run(request: RunRequest) -> StreamingResponse:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_server.py",
+        "name": "test_a_run_streams_ndjson_records"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_server.py",
+        "line": 218,
+        "anchor": "async def task_step(",
+        "line_text": "async def task_step("
+      },
+      "note": "原版做法：POST /runs 以连接为存活信号流式返回 NDJSON 事件；插件做法：evolve_run 领取单次 ticket 启动任务，扩展通过 task_step 轮询 progress 并转发模型请求；结果相同：事件按序进入设计进度与回放，连接断开即停止模型请求。"
+    },
+    {
+      "id": "G3",
+      "group": "G",
+      "group_title": "边车 HTTP 服务与事件流",
+      "description": "事件序列号可从 resume_from_sequence 续传，不重发已确认事件",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/server.py",
+        "line": 171,
+        "anchor": "resume_from_sequence",
+        "line_text": "resume_from_sequence: int = Field(default=0, ge=0)"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_server.py",
+        "name": "test_sequence_numbers_can_resume"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_server.py",
+        "line": 218,
+        "anchor": "async def task_step(",
+        "line_text": "async def task_step("
+      },
+      "note": "原版做法：事件带 sequence，可用 resume_from_sequence 续传不丢不重；插件做法：task_step 为每条进度分配 seq 并支持 since 回放，完成的任务在短期内缓存结果与事件，runtime_client 重连后用 since 水位线去重续传（c4）；结果相同：断线恢复后候选与曲线补齐且不重复。"
+    },
+    {
+      "id": "G4",
+      "group": "G",
+      "group_title": "边车 HTTP 服务与事件流",
+      "description": "未知算法或引擎名返回 400 拒绝",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/server.py",
+        "line": 112,
+        "anchor": "_ALGORITHMS = ",
+        "line_text": "_ALGORITHMS = {\"puct\", \"era\", \"openevolve\"}"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_server.py",
+        "name": "test_an_unknown_algorithm_is_refused"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_server.py",
+        "line": 146,
+        "anchor": "async def engine_status(",
+        "line_text": "async def engine_status(algorithm: str = \"puct\") -> dict[str, Any]:"
+      },
+      "note": "原版做法：未知算法/引擎名返回 400；插件做法：engines.load 对未知算法抛 ValueError，engine_status 与 runtime_client 校验 algorithm 一致才运行；结果相同：未知算法不能启动（更明确的报错由 ALG 开发补齐）。"
+    },
+    {
+      "id": "G5",
+      "group": "G",
+      "group_title": "边车 HTTP 服务与事件流",
+      "description": "POST /runs/{id}/stop：原因与理由可选，未知 search 不算错误，裸请求视为用户停止",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/server.py",
+        "line": 331,
+        "anchor": "def stop_run",
+        "line_text": "def stop_run("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_server.py",
+        "name": "test_a_bare_stop_request_is_a_user_stop"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/agent_tools.py",
+        "line": 693,
+        "anchor": "if name == \"stop_evolve_run\":",
+        "line_text": "if name == \"stop_evolve_run\":"
+      },
+      "note": "原版做法：POST /runs/{id}/stop 支持原因/理由，未知 search 不算错误，裸请求视为用户停止；插件做法：stop_evolve_run 校验用户明确要求与 runId，再 cancel design 并向任务发送 cancel；结果相同：停止立即生效、终态保留已评估进度。"
+    },
+    {
+      "id": "G6",
+      "group": "G",
+      "group_title": "边车 HTTP 服务与事件流",
+      "description": "静默流每 15 秒发空行心跳，不占序列号也不写入事件日志",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/server.py",
+        "line": 131,
+        "anchor": "_HEARTBEAT_SECONDS",
+        "line_text": "_HEARTBEAT_SECONDS = 15.0"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_server.py",
+        "name": "test_a_quiet_stream_is_kept_alive_rather_than_left_to_time_out"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_server.py",
+        "line": 250,
+        "anchor": "await asyncio.wait_for(run.pulse.wait(), 0.32)",
+        "line_text": "await asyncio.wait_for(run.pulse.wait(), 0.32)"
+      },
+      "note": "原版做法：静默流每 15 秒空行心跳防代理超时；插件做法：task_step 最长等待 0.32 秒即返回 running/pending 状态或模型请求，由扩展立即响应；结果相同：长时间模型调用期间连接保持活跃且不产生伪事件。"
+    },
+    {
+      "id": "G7",
+      "group": "G",
+      "group_title": "边车 HTTP 服务与事件流",
+      "description": "客户端断开即按 disconnect 停止运行；停止后清理 in-flight 登记",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/server.py",
+        "line": 362,
+        "anchor": "def _run_events",
+        "line_text": "def _run_events("
+      },
+      "test": {
+        "file": "services/evolve/tests/test_server.py",
+        "name": "test_a_client_disconnect_stops_the_run_as_a_disconnect"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_client.py",
+        "line": 322,
+        "anchor": "raise programs.SearchDisconnected(",
+        "line_text": "raise programs.SearchDisconnected("
+      },
+      "note": "原版做法：客户端断开即停止边车运行并清 in-flight，客户端重连时续传；插件做法：连接断开后按固定次数与间隔重连同一 job，重连耗尽才标记 SearchDisconnected 并尝试取消任务（c4）；结果相同：断线后能恢复且不丢事件，最终失败有明确中断提示。"
+    },
+    {
+      "id": "G8",
+      "group": "G",
+      "group_title": "边车 HTTP 服务与事件流",
+      "description": "同一 search_id 在飞行中重复提交被拒绝；引擎异常以 failed 终态收尾",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/server.py",
+        "line": 247,
+        "anchor": "start_run",
+        "line_text": "def start_run(request: RunRequest) -> StreamingResponse:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_server.py",
+        "name": "test_a_duplicate_search_id_is_refused_while_the_first_run_is_in_flight"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_server.py",
+        "line": 135,
+        "anchor": "if len(jobs) >= 6:",
+        "line_text": "if len(jobs) >= 6:"
+      },
+      "note": "原版做法：同 search_id 飞行中重复提交被拒，引擎异常以 failed 终态收尾；插件做法：会话层拒绝重复提交、runtime_server 限制并发任务数并清理完成 job，异常映射 failed/运行错误；结果相同：不会并行重复搜索，失败有终态。"
+    },
+    {
+      "id": "G9",
+      "group": "G",
+      "group_title": "边车 HTTP 服务与事件流",
+      "description": "边车启动时结算上次进程遗留的孤儿 Idea research 并回填摘要",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/server.py",
+        "line": 71,
+        "anchor": "async def lifespan",
+        "line_text": "async def lifespan(_: FastAPI):"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_server.py",
+        "name": "test_startup_settles_a_research_a_previous_process_left_running"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/recovery.py",
+        "line": 109,
+        "anchor": "data[\"branches\"][i] = dict(data[\"branches\"][i], study_error=\"上次研究中断。可从最近的研究检查点继续。\")",
+        "line_text": "data[\"branches\"][i] = dict(data[\"branches\"][i], study_error=\"上次研究中断。可从最近的研究检查点继续。\")"
+      },
+      "note": "原版做法：边车启动时结算上次进程遗留的孤儿 Idea research 并回填摘要；插件做法：恢复会话状态时 recovery.clean 把运行中的研究标为中断并提示可继续；结果相同：重启后孤儿研究不会保持运行中，可继续且有说明。"
+    },
+    {
+      "id": "G10",
+      "group": "G",
+      "group_title": "边车 HTTP 服务与事件流",
+      "description": "运行请求携带 run 级模型代理令牌，不携带服务商密钥",
+      "source": {
+        "file": "services/evolve/src/sciencediscovery_evolve/server.py",
+        "line": 142,
+        "anchor": "class RunRequest",
+        "line_text": "class RunRequest(BaseModel):"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_server.py",
+        "name": "test_a_run_carries_a_proxy_token_and_never_a_provider_key"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_client.py",
+        "line": 276,
+        "anchor": "async def model_answer(",
+        "line_text": "async def model_answer(model, msgs, timeout=120, *, streaming=False):"
+      },
+      "note": "原版做法：运行请求携带 run 级代理令牌，服务商密钥只在控制面；插件做法：模型调用由扩展通过宿主模型工厂发起，MCP 只收到不含密钥的模型回复与 token 数；结果相同：边车/MCP 进程从未持有服务商凭证。"
+    },
+    {
+      "id": "H1",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "运行生命周期编排：启动、事件落盘、订阅分发、终态收敛",
+      "source": {
+        "file": "services/api/src/evolution/orchestrator.ts",
+        "line": 16,
+        "anchor": "The `/evolve-design` run lifecycle",
+        "line_text": "* The `/evolve-design` run lifecycle: start a search, persist what it emits, fan it"
+      },
+      "test": {
+        "file": "services/api/src/evolution/orchestrator.test.ts",
+        "name": "a full run is persisted, published and settled"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 4447,
+        "anchor": "async def launch(self, ops, d):",
+        "line_text": "async def launch(self, ops, d):"
+      },
+      "note": "原版做法：orchestrator 管理运行生命周期、事件落盘、订阅与终态；插件做法：extension.launch 在宿主扩展进程执行搜索，experiment.record_progress/save 写入会话状态并触发重绘，异常收敛为 failed/cancelled；结果相同：运行可追踪、进度持久化、终态与成果一致。"
+    },
+    {
+      "id": "H2",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "事件日志为真源：watermark 幂等重放、过滤重复事件",
+      "source": {
+        "file": "services/api/src/evolution/store.ts",
+        "line": 129,
+        "anchor": "export function makeEventRecords",
+        "line_text": "export function makeEventRecords("
+      },
+      "test": {
+        "file": "services/api/src/evolution/store.test.ts",
+        "name": "replaying the same batch is a no-op: the log and the watermark do not move"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/recovery.py",
+        "line": 56,
+        "anchor": "def clean(state):",
+        "line_text": "def clean(state):"
+      },
+      "note": "原版做法：events.ndjson 为真源，watermark 幂等重放；插件做法：宿主 StateRef 版本化保存 design.progress/job，冲突时重读重试，recovery.clean 只恢复白名单字段；结果相同：刷新/重启后进度可恢复且不会重复执行。"
+    },
+    {
+      "id": "H3",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "运行记录存储：创建/列表按会话过滤/旧算法名归一化读回",
+      "source": {
+        "file": "services/api/src/evolution/store.ts",
+        "line": 101,
+        "anchor": "export function assertValidRunId",
+        "line_text": "export function assertValidRunId(runId: string): void {"
+      },
+      "test": {
+        "file": "services/api/src/evolution/store.test.ts",
+        "name": "a run stored under the old algorithm name still reads back"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/experiment.py",
+        "line": 419,
+        "anchor": "def lookup_run(state, rid=None, *, current_branch=False):",
+        "line_text": "def lookup_run(state, rid=None, *, current_branch=False):"
+      },
+      "note": "原版做法：store 持久化 run 列表并按会话过滤；插件做法：会话状态 experiments/sd_history 保留最近运行，lookup_run 按分支与回执校验读取；结果相同：查询本会话/分支的历史实验并返回摘要。"
+    },
+    {
+      "id": "H4",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "边车 NDJSON 解析：跨块记录、逐字节、坏行跳过、撕裂尾行丢弃、心跳非记录",
+      "source": {
+        "file": "services/api/src/evolution/sidecar.ts",
+        "line": 262,
+        "anchor": "export async function* parseNdjsonStream",
+        "line_text": "export async function* parseNdjsonStream("
+      },
+      "test": {
+        "file": "services/api/src/evolution/sidecar.test.ts",
+        "name": "a record split across chunk boundaries is not lost"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_client.py",
+        "line": 346,
+        "anchor": "async def run_job(kind, payload, model, emit, stop):",
+        "line_text": "async def run_job(kind, payload, model, emit, stop):"
+      },
+      "note": "原版做法：sidecar 解析跨块 NDJSON、跳过坏行与心跳；插件做法：runtime_client 通过 MCP 结构化 progress 列表接收记录，MCP/websocket 层处理分帧；结果相同：事件记录完整有序进入设计状态。"
+    },
+    {
+      "id": "H5",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "HTTP 路由：run 事件可 SSE 实时播放与 JSON 回放（?after= 续传）",
+      "source": {
+        "file": "services/api/src/evolution/routes.ts",
+        "line": 184,
+        "anchor": "export async function handleRunEvents",
+        "line_text": "export async function handleRunEvents("
+      },
+      "test": {
+        "file": "services/api/src/evolution/routes.test.ts",
+        "name": "the same events are readable as JSON, and resumable with ?after="
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 4363,
+        "anchor": "async def repaint(self, ops, d):",
+        "line_text": "async def repaint(self, ops, d):"
+      },
+      "note": "原版做法：HTTP 路由以 SSE 推送事件、JSON 回放历史；插件做法：扩展在每次进度/状态变化时调用 ops.ui.render 重绘受影响槽位，刷新时从状态重放；结果相同：界面实时更新且刷新后显示一致。"
+    },
+    {
+      "id": "H6",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "HTTP 路由：按会话列 run、按 id 读候选、拒绝路径穿越/未知 id",
+      "source": {
+        "file": "services/api/src/evolution/routes.ts",
+        "line": 64,
+        "anchor": "export async function handleListRuns",
+        "line_text": "export async function handleListRuns("
+      },
+      "test": {
+        "file": "services/api/src/evolution/routes.test.ts",
+        "name": "an unknown run 404s, and an id that could escape the data dir does too"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/agent_tools.py",
+        "line": 534,
+        "anchor": "def session_lookup(ops, name, args):",
+        "line_text": "async def session_lookup(ops, name, args):"
+      },
+      "note": "原版做法：HTTP 路由按会话列 run、按 id 读候选并拒绝路径穿越；插件做法：session_lookup/lookup_run 限定当前会话与分支，ID 用 32 位十六进制或 jobId 校验，候选经历史/版本回执核对；结果相同：查询受会话作用域约束、非法 ID 返回未找到。"
+    },
+    {
+      "id": "H7",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "停止运行：会话作用域、终态直接返回、未知 id 列出本会话 run",
+      "source": {
+        "file": "services/api/src/evolution/stop-run.ts",
+        "line": 6,
+        "anchor": "What stopping a search needs",
+        "line_text": "/** What stopping a search needs from the store and the orchestrator."
+      },
+      "test": {
+        "file": "services/api/src/evolution/stop-run.test.ts",
+        "name": "a run belonging to another session is refused and is not stopped"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/agent_tools.py",
+        "line": 693,
+        "anchor": "if name == \"stop_evolve_run\":",
+        "line_text": "if name == \"stop_evolve_run\":"
+      },
+      "note": "原版做法：stop-run 校验会话作用域，终态直接返回，未知 id 列出本会话 run；插件做法：stop_evolve_run 校验当前会话 runId 精确匹配，终态返回 summary，未知返回 not_found；结果相同：只能停止本会话当前实验，重复停止安全。"
+    },
+    {
+      "id": "H8",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "失败重试：由持久化 goal 重建 run；非失败/会话忙/未知 run 拒绝",
+      "source": {
+        "file": "services/api/src/evolution/routes.ts",
+        "line": 144,
+        "anchor": "export async function handleRetryRun",
+        "line_text": "export async function handleRetryRun("
+      },
+      "test": {
+        "file": "services/api/src/evolution/routes.test.ts",
+        "name": "retrying a failed run re-creates it from the persisted goal"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/experiment.py",
+        "line": 565,
+        "anchor": "def can_retry(d):",
+        "line_text": "def can_retry(d):"
+      },
+      "note": "原版做法：retry 由持久化 goal 重建 run，拒绝非失败/会话忙/未知 run；插件做法：can_retry/message 在 failed/cancelled 后接受「重试/重新运行」，保留目标/算法/清单或文本设置并重新走检查点；结果相同：失败卡可重试且已保存目标不丢失。"
+    },
+    {
+      "id": "H9",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "运行终止保证：流无终端事件记失败；无法持久化的记录停止搜索",
+      "source": {
+        "file": "services/api/src/evolution/orchestrator.ts",
+        "line": 25,
+        "anchor": "Two invariants the rest of the feature leans on",
+        "line_text": "* Two invariants the rest of the feature leans on:"
+      },
+      "test": {
+        "file": "services/api/src/evolution/orchestrator.test.ts",
+        "name": "a stream that ends without a terminal event fails the run rather than hanging"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 4520,
+        "anchor": "interruption=isinstance(exc, experiment.programs.SearchDisconnected)",
+        "line_text": "interruption=isinstance(exc, experiment.programs.SearchDisconnected),"
+      },
+      "note": "原版做法：流无终端事件记失败，记录无法持久化则停止搜索；插件做法：launch 捕获异常写入 failed/interruption，写入冲突重试三次后放弃并记日志；结果相同：异常不会静默成功，状态与原因可见。"
+    },
+    {
+      "id": "H10",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "llm 代理：run-scoped token 只能调用一个 run 的补全，结束即撤销",
+      "source": {
+        "file": "services/api/src/evolution/llm-proxy.ts",
+        "line": 128,
+        "anchor": "export async function handleEvolveCompletion",
+        "line_text": "export async function handleEvolveCompletion("
+      },
+      "test": {
+        "file": "services/api/src/evolution/llm-proxy.test.ts",
+        "name": "a run token buys exactly one run"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/assist.py",
+        "line": 177,
+        "anchor": "def configured_model(",
+        "line_text": "def configured_model(name, *, program=False, tree=False, limits=None, judge=None, writer=None, generation=None):"
+      },
+      "note": "原版做法：run-scoped 代理令牌只能发起该 run 的补全，结束即撤销；插件做法：扩展直接用宿主模型工厂为本次任务创建模型对象，随任务结束销毁；结果相同：模型调用只服务于该次搜索，凭证不落地到 MCP。"
+    },
+    {
+      "id": "H11",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "llm 代理采用会话模型、透传用量（未知不记 0），429 转发重试延迟",
+      "source": {
+        "file": "services/api/src/evolution/llm-proxy.ts",
+        "line": 16,
+        "anchor": "The search's model calls, proxied",
+        "line_text": "* The search's model calls, proxied so the sidecar never holds a provider key."
+      },
+      "test": {
+        "file": "services/api/src/evolution/llm-proxy.test.ts",
+        "name": "a provider that reports no usage is recorded as unknown, not as zero"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_client.py",
+        "line": 276,
+        "anchor": "async def model_answer(",
+        "line_text": "async def model_answer(model, msgs, timeout=120, *, streaming=False):"
+      },
+      "note": "原版做法：代理透传用量（未知不记 0）、429 转发重试延迟；插件做法：model_answer 读取 usage_metadata.total_tokens，非正/未知记 None，model_failure 给出 429 等错误说明；结果相同：用量未知与 0 区分、失败有明确提示（插件侧不自动重试 429，由用户重试）。"
+    },
+    {
+      "id": "H12",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "Runner 代理：NPU 作业使用会话选定 Runner/权限 epoch，提交后状态/取消留在原 runner",
+      "source": {
+        "file": "services/api/src/evolution/runner-proxy.ts",
+        "line": 160,
+        "anchor": "export async function handleEvolveRunner",
+        "line_text": "export async function handleEvolveRunner("
+      },
+      "test": {
+        "file": "services/api/src/evolution/runner-proxy.test.ts",
+        "name": "poll and cancel stay on the accepting runner after runner and card selection changes"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/agent_tools.py",
+        "line": 623,
+        "anchor": "async def run_shell(",
+        "line_text": "async def run_shell(host, ops, turn, args):"
+      },
+      "note": "需宿主提供：会话选定 Runner 的 NPU 作业提交/状态/取消与权限 epoch 接口（系统插件只有 ops.tool.check/call 与前台 bash）。插件现状：Evolve 只走本地项目评估器，无 NPU 作业通道。"
+    },
+    {
+      "id": "H13",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "删除会话/项目时停止并结算其存活的 evolve 搜索，不碰其他会话/已结束记录",
+      "source": {
+        "file": "services/api/src/evolution/deletion.ts",
+        "line": 28,
+        "anchor": "export async function stopEvolveRunsForSessions",
+        "line_text": "export async function stopEvolveRunsForSessions("
+      },
+      "test": {
+        "file": "services/api/src/evolution/deletion.test.ts",
+        "name": "deleting a Session stops and settles a live search it owns"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 3927,
+        "anchor": "def register(self, registrar):",
+        "line_text": "def register(self, registrar):"
+      },
+      "note": "需宿主提供：会话/项目删除事件或查询接口，以便插件停止运行中的搜索。插件现状：扩展未注册删除相关事件；任务随宿主取消/超时收尾，无主动结算保证。"
+    },
+    {
+      "id": "H14",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "研究包携带 run 记录与事件，导入时校验并在新会话 id 下恢复",
+      "source": {
+        "file": "services/api/src/evolution/package.ts",
+        "line": 15,
+        "anchor": "Carrying a session's evolve runs through a research package",
+        "line_text": "/** Carrying a session's evolve runs through a research package."
+      },
+      "test": {
+        "file": "services/api/src/evolution/package.test.ts",
+        "name": "a run that was still executing at export time is restored as stopped"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/evidence.py",
+        "line": 170,
+        "anchor": "def reproduction(state, v):",
+        "line_text": "def reproduction(state, v):"
+      },
+      "note": "原版做法：研究包导出/导入 run 记录与事件并校验字段；插件做法：evidence.reproduction/archive 导出成果版本、运行记录、候选与复算清单，导入走恢复的状态白名单与摘要校验；结果相同：研究包携带可复算的 Evolve 记录且在导入侧不视为存活运行。"
+    },
+    {
+      "id": "H15",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "图镜像：运行事件批量写入科学记忆图，失败不影响搜索",
+      "source": {
+        "file": "packages/memory/src/memory-graph.ts",
+        "line": 1573,
+        "anchor": "export class MemoryGraphSink",
+        "line_text": "export class MemoryGraphSink {"
+      },
+      "test": {
+        "file": "services/api/src/evolution/graph-mirror.test.ts",
+        "name": "a graph that refuses the write never reaches the run"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/memory.py",
+        "line": 26,
+        "anchor": "def project(state):",
+        "line_text": "def project(state):"
+      },
+      "note": "原版做法：控制面异步把 run 事件镜像进科学记忆图，失败不影响搜索；插件做法：memory.project 从会话快照按需生成本地属性图（含实验版本与运行节点），失败只影响图谱展示；结果相同：图谱包含实验/运行/输入关系，搜索不受图谱影响。"
+    },
+    {
+      "id": "H16",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "可用性：未初始化 Evolve 拒绝操作、显式 Init 并发/等待、健康与认证探测",
+      "source": {
+        "file": "services/api/src/evolution/availability.ts",
+        "line": 18,
+        "anchor": "export class EvolveUnavailableError",
+        "line_text": "export class EvolveUnavailableError extends Error {"
+      },
+      "test": {
+        "file": "services/api/src/evolution/availability.test.ts",
+        "name": "explicit Init waits for an earlier status response and concurrent Init/status share its result"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/setup_sd.py",
+        "line": 726,
+        "anchor": "async def ready_server(rpc, name, provision=False):",
+        "line_text": "async def ready_server(rpc, name, provision=False):"
+      },
+      "note": "原版做法：availability 未初始化时拒绝操作，显式 Init 并发等待并健康/认证探测；插件做法：setup_sd 自检/ready_server、runtime_env 准备私有环境、engines.diagnosis 给出缺失模块修复提示；结果相同：未就绪时拦截并提示，修复/自检后可提交任务。"
+    },
+    {
+      "id": "H17",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "候选源读取：按 runId+hash 读取候选，拒绝非法 hash/路径穿越",
+      "source": {
+        "file": "services/api/src/evolution/candidates.ts",
+        "line": 16,
+        "anchor": "Reading the candidate sources the sidecar wrote",
+        "line_text": "* Reading the candidate sources the sidecar wrote."
+      },
+      "test": {
+        "file": "services/api/src/evolution/candidates.test.ts",
+        "name": "a candidate is found by the hash the event stream carries"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 733,
+        "anchor": "def saved_source(state, ref):",
+        "line_text": "def saved_source(state, ref):"
+      },
+      "note": "原版做法：按 runId+hash 读候选源并拒绝非法 hash/穿越；插件做法：候选源码保存在版本 judgment/export_drafts 中，saved_source 校验版本、作业与 SHA 后才返回；结果相同：只有摘要匹配的历史候选可见，非法引用返回空。"
+    },
+    {
+      "id": "H18",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "旧版/快照 runs：从研究包恢复的 run 永不视为本机存活搜索",
+      "source": {
+        "file": "packages/schema/src/evolution.ts",
+        "line": 606,
+        "anchor": "export function isEvolveRunLive",
+        "line_text": "export function isEvolveRunLive(run: Pick<EvolveRun, \"sourceRunId\" | \"status\">): boolean {"
+      },
+      "test": {
+        "file": "packages/schema/src/evolution.test.ts",
+        "name": "a run restored from a package is never a live search, whatever status it carries"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/recovery.py",
+        "line": 56,
+        "anchor": "def clean(state):",
+        "line_text": "def clean(state):"
+      },
+      "note": "原版做法：研究包恢复的 run 永不视为本机存活搜索；插件做法：导入只恢复白名单中的版本/实验记录，运行中状态在 clean 中转 failed 中断；结果相同：导入的记录不会显示为本机正在运行的任务。"
+    },
+    {
+      "id": "H19",
+      "group": "H",
+      "group_title": "控制面编排、持久化与恢复",
+      "description": "运行状态与终态枚举、失败码分类（service_restart/sidecar_disconnected/sidecar_unavailable/search_failed）",
+      "source": {
+        "file": "packages/schema/src/evolution.ts",
+        "line": 617,
+        "anchor": "export type EvolveRunFailureCode",
+        "line_text": "export type EvolveRunFailureCode ="
+      },
+      "test": {
+        "file": "apps/desktop/src/evolve/status.ts",
+        "name": "export function evolveFailureLabel"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/experiment.py",
+        "line": 13,
+        "anchor": "STATUS = {",
+        "line_text": "STATUS = {"
+      },
+      "note": "原版做法：EvolveRunStatus/失败码区分为服务重启/断连/不可用/搜索失败；插件做法：design.status + error 文本 + interruption 标记区分失败、取消、中断与断连；结果相同：用户能看到不同失败原因并决定重试或检查服务。"
+    },
+    {
+      "id": "I1",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "会话内 Evolve 运行卡片：名称、耗时、状态、失败原因与重试按钮",
+      "source": {
+        "file": "apps/web/src/evolve/EvolveRunCard.tsx",
+        "line": 46,
+        "anchor": "export function EvolveRunCard",
+        "line_text": "export function EvolveRunCard({ onOpenRun, runs }: EvolveRunCardProps) {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-ui.test.tsx",
+        "name": "pressing stop is busy and disabled until the run settles, not until the request returns"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 316,
+        "anchor": "def composer_controls(state):",
+        "line_text": "def composer_controls(state):"
+      },
+      "note": "原版做法：会话内 Evolve 运行卡片显示名称、耗时、状态、失败原因与重试；插件做法：composer_controls 在输入框下方显示模式/状态/停止/重试入口，检查点卡显示目标与步骤，实验历史列出已完成项；结果相同：会话内可见当前状态并操作重试/停止/看板。"
+    },
+    {
+      "id": "I2",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "任务面板全屏：总览、分数曲线、树、预算、停止按钮与 Esc 退出",
+      "source": {
+        "file": "apps/web/src/evolve/EvolvePanel.tsx",
+        "line": 16,
+        "anchor": "The full-screen shell a search runs in",
+        "line_text": "* The full-screen shell a search runs in, and the four blocks inside it."
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-ui.test.tsx",
+        "name": "the task panel leads with the totals, the chart, the tree and the budget"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 1649,
+        "anchor": "if page == \"evolve\":",
+        "line_text": "if page == \"evolve\":"
+      },
+      "note": "原版做法：全屏任务面板含总览、分数曲线、树、预算与停止按钮；插件做法：右侧笔记本页签展示实验进展/候选、比较卡、历史，回放阅读器（reader/Replay.tsx）提供分数曲线、树/节点列表与候选源码；结果相同：用户能查看总览、分数与树并停止运行。"
+    },
+    {
+      "id": "I3",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "运行卡片状态标签与不可用 sidecar 的独立翻译",
+      "source": {
+        "file": "apps/desktop/src/evolve/status.ts",
+        "line": 24,
+        "anchor": "export function evolveStatusLabel",
+        "line_text": "export function evolveStatusLabel(status: EvolveRunStatus): string {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-ui.test.tsx",
+        "name": "an unavailable sidecar has its own translated reason"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 313,
+        "anchor": "DELIVERY_LABELS",
+        "line_text": "DELIVERY_LABELS = {\"budget_exhausted\": \"预算停止\", \"seed_won\": \"保留基线\"}"
+      },
+      "note": "原版做法：卡片状态标签与不可用 sidecar 独立翻译；插件做法：experiment.STATUS/DELIVERY_LABELS 与 graph_unavailable/自检错误给出状态与可操作原因；结果相同：状态与不可用原因清晰可读。"
+    },
+    {
+      "id": "I4",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "事件归约：候选视图、水位线幂等重放、失败候选不获选、四种判定区分",
+      "source": {
+        "file": "apps/desktop/src/evolve/model.ts",
+        "line": 115,
+        "anchor": "export function reduceEvolveRecord",
+        "line_text": "export function reduceEvolveRecords("
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-model.test.ts",
+        "name": "a failed candidate never wins, even above the field"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/experiment.py",
+        "line": 1237,
+        "anchor": "def record_progress(d, record):",
+        "line_text": "def record_progress(d, record):"
+      },
+      "note": "原版做法：事件归约成候选视图、水位线幂等、失败候选不获选、四判定区分；插件做法：record_progress 将引擎进度按 index 记录到 progress，重复/未计分候选由引擎与 lab.repeated_programs 标注，winner 只来自引擎；结果相同：候选列表、得分与判定与引擎事件一致，失败候选不获选。"
+    },
+    {
+      "id": "I5",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "搜索头条分数：优先 gate，未获胜时回退基线，失败候选永不为头条",
+      "source": {
+        "file": "apps/desktop/src/evolve/model.ts",
+        "line": 304,
+        "anchor": "export function headlineScore",
+        "line_text": "export function headlineScore(view: EvolveRunView): number | null {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-model.test.ts",
+        "name": "the headline prefers the gate score, and the baseline before any winner"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/programs.py",
+        "line": 909,
+        "anchor": "chosen = end.get(\"bestNodeIndex\")",
+        "line_text": "chosen = end.get(\"bestNodeIndex\")"
+      },
+      "note": "原版做法：头条分数优先 gate、未获胜回退基线、失败候选不头条；插件做法：programs.run 用 engine 的 bestNodeIndex，扩展比较卡展示测试分片基线与优选值，未获选时按基线胜出处理；结果相同：展示的优选/基线值来自实测结果且不会选失败候选。"
+    },
+    {
+      "id": "I6",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "丢失扩展提示：数量与原因，全部丢失时不声称分数",
+      "source": {
+        "file": "apps/desktop/src/evolve/status.ts",
+        "line": 71,
+        "anchor": "export function evolveDroppedNotice",
+        "line_text": "export function evolveDroppedNotice("
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-dropped-notice.test.ts",
+        "name": "a run that lost expansions says how many, and why"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/experiment.py",
+        "line": 217,
+        "anchor": "def search_summary(job):",
+        "line_text": "def search_summary(job):"
+      },
+      "note": "原版做法：丢失扩展时显示数量/原因且全丢时不声称分数；插件做法：programs.run 透出 droppedExpansions/droppedReasons，experiment.summary 带出，Evolve 面板显示丢失数量与原因（c5）；结果相同：用户看到丢失统计与原因，全部丢失时保持失败状态不声称分数。"
+    },
+    {
+      "id": "I7",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "文本 Diff：插入/删除/替换可见、上下文折叠、超大候选降级不冻结页面",
+      "source": {
+        "file": "apps/web/src/evolve/text-diff.ts",
+        "line": 43,
+        "anchor": "export function diffLines",
+        "line_text": "export function diffLines(before: string, after: string): DiffRow[] {"
+      },
+      "test": {
+        "file": "apps/web/tests/EvolveDashboard.test.tsx",
+        "name": "an insertion is an insertion, not a rewrite"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/version_diff.py",
+        "line": 4,
+        "anchor": "def changes(before, after):",
+        "line_text": "def changes(before, after):"
+      },
+      "note": "原版做法：桌面/网页 text-diff 用 LCS 生成插入/删除/替换行并折叠上下文；插件做法：version_diff.py 实现同样的行级 LCS 与上下文折叠，CandidateInspector 展示源码变更；结果相同：Diff 的增删改与折叠行为一致。"
+    },
+    {
+      "id": "I8",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "分数图表：rollout/gate/test 三条测量线分开，失败扩展为轴上一点",
+      "source": {
+        "file": "apps/web/src/evolve/ScoreChart.tsx",
+        "line": 60,
+        "anchor": "export function",
+        "line_text": "export function ScoreChart({ view }: ScoreChartProps) {"
+      },
+      "test": {
+        "file": "apps/web/tests/EvolveDashboard.test.tsx",
+        "name": "the chart keeps the three measurements apart"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/reader/Replay.tsx",
+        "line": 3,
+        "anchor": "ScoreChart",
+        "line_text": "import {ScoreChart} from './views/evolve/ScoreChart';"
+      },
+      "note": "原版做法：分数图表分开 rollout/gate/test 三条测量线；插件做法：Replay.tsx 使用 ScoreChart 展示候选得分演进与选择，节点列表显示复评/测试值，比较卡展示测试分片；结果相同：用户能区分搜索得分与最终验证值（插件以列表/比较卡补充 test 线）。"
+    },
+    {
+      "id": "I9",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "候选流：四类结果文案、取消候选既非接受也非失败、违规约束单列",
+      "source": {
+        "file": "apps/web/src/evolve/CandidateStream.tsx",
+        "line": 38,
+        "anchor": "export function",
+        "line_text": "export function CandidateStream({ candidates, onSelect, selectedIndex }: CandidateStreamProps) {"
+      },
+      "test": {
+        "file": "apps/web/tests/EvolveDashboard.test.tsx",
+        "name": "the stream names which of four things happened"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 1784,
+        "anchor": "复评 · 归一化得分",
+        "line_text": "title = {\"program\": \"复评 · 归一化得分\", \"codec\": \"复评 · 压缩大小\"}.get("
+      },
+      "note": "原版做法：候选流显示四类结果、取消候选既非接受也非失败、违反约束单列；插件做法：进展卡按候选列出得分、未计分/重复/导入拒绝原因，取消状态保留已评估候选；结果相同：用户能分辨成功、拒绝、失败与未评估候选。"
+    },
+    {
+      "id": "I10",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "候选详情：Diff 与失败原因、被拦截候选不展示、约束违反不当普通失败",
+      "source": {
+        "file": "apps/web/src/evolve/CandidateDetail.tsx",
+        "line": 47,
+        "anchor": "export function",
+        "line_text": "export function CandidateDetail({ candidate, client, onClose, parent, runId }: CandidateDetailProps) {"
+      },
+      "test": {
+        "file": "apps/web/tests/EvolveDashboard.test.tsx",
+        "name": "a violated constraint is not filed as an ordinary failure"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/reader/Replay.tsx",
+        "line": 1,
+        "anchor": "CandidateInspector",
+        "line_text": "import {CandidateInspector} from './views/evolve/CandidateInspector';"
+      },
+      "note": "原版做法：候选详情展示 Diff、失败原因、拦截候选不展示、约束违反不当普通失败；插件做法：CandidateInspector 展示父候选对比与源码变更，违规/导入拒绝在候选列表说明，未计分候选折叠列出；结果相同：候选详情可读且分类清晰。"
+    },
+    {
+      "id": "I11",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "搜索图布局：深度/兄弟序的确定性坐标，增量补丁不移动既有节点，孤立候选居中",
+      "source": {
+        "file": "apps/web/src/evolve/search-graph-layout.ts",
+        "line": 102,
+        "anchor": "export function",
+        "line_text": "export function nodeId(nodeIndex: number): string {"
+      },
+      "test": {
+        "file": "apps/web/tests/Evolve.test.tsx",
+        "name": "coordinates are a formula over depth and sibling order, not a solver"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/reader/Replay.tsx",
+        "line": 4,
+        "anchor": "EvolveTree",
+        "line_text": "import {EvolveTree} from './views/evolve/EvolveTree';"
+      },
+      "note": "原版做法：搜索图按深度/兄弟序布局并增量补丁；插件做法：Replay 的 EvolveTree 组件按父子关系绘制可拖动/缩放/选择的搜索树，选择候选联动详情；结果相同：用户能浏览搜索树并选中候选。"
+    },
+    {
+      "id": "I12",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "搜索图表格：通道齐全、判定本地化、不打印引擎内部名",
+      "source": {
+        "file": "apps/web/src/evolve/SearchGraphTable.tsx",
+        "line": 72,
+        "anchor": "export function",
+        "line_text": "export function SearchGraphTable({ onSelect, selectedIndex, view }: SearchGraphTableProps) {"
+      },
+      "test": {
+        "file": "apps/web/tests/Evolve.test.tsx",
+        "name": "the table prints verdicts, not the engine"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/reader/Replay.tsx",
+        "line": 5,
+        "anchor": "EvolveNodeList",
+        "line_text": "import {EvolveNodeList} from './views/evolve/EvolveNodeList';"
+      },
+      "note": "原版做法：搜索图表格展示所有通道并按判定本地化；插件做法：EvolveNodeList 列出候选、得分、来源与选中态，侧栏提供指标与对比；结果相同：表格化查看候选信息且不暴露引擎内部枚举名。"
+    },
+    {
+      "id": "I13",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "候选网格视图：OpenEvolve 岛屿分带、超过上限显示最优",
+      "source": {
+        "file": "apps/web/src/evolve/SearchCellGrid.tsx",
+        "line": 47,
+        "anchor": "export function",
+        "line_text": "export function SearchCellGrid({ view, onSelectNode, selectedNodeIndex }: SearchCellGridProps) {"
+      },
+      "test": {
+        "file": "apps/web/tests/Evolve.test.tsx",
+        "name": "openevolve bands the islands apart"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/reader/Replay.tsx",
+        "line": 5,
+        "anchor": "EvolveNodeList",
+        "line_text": "import {EvolveNodeList} from './views/evolve/EvolveNodeList';"
+      },
+      "note": "原版做法：OpenEvolve 岛屿在网格视图分带显示；插件做法：OpenEvolve 结果同样进入 Replay 的节点列表/树与得分曲线，但无独立岛屿网格；结果相同：候选、分数与归档结果均可查（岛屿分带仅为视觉呈现，插件未复刻）。"
+    },
+    {
+      "id": "I14",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "预算条：进度按预算封顶、显示 tokens",
+      "source": {
+        "file": "apps/web/src/evolve/BudgetBar.tsx",
+        "line": 39,
+        "anchor": "export function",
+        "line_text": "export function BudgetBar({ elapsedSeconds, limits, spentCents, tokens }: BudgetBarProps) {"
+      },
+      "test": {
+        "file": "apps/web/tests/Evolve.test.tsx",
+        "name": "progress is bounded by the budget"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 1786,
+        "anchor": "新候选 {count} / {d['rounds']}",
+        "line_text": "caption = f\"新候选 {count} / {d['rounds']}\""
+      },
+      "note": "原版做法：预算条按已用 token/请求与上限封顶显示；插件做法：进展卡显示「新候选 n / rounds」「已尝试 attempts / rounds」与模型请求/服务报告 token，确认卡显示每调用上限与总预算；结果相同：用户能看到预算使用与上限。"
+    },
+    {
+      "id": "I15",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "算法选择器：PUCT/OpenEvolve 选择与命令标志同步",
+      "source": {
+        "file": "apps/web/src/evolve/EvolveAlgorithmPicker.tsx",
+        "line": 62,
+        "anchor": "export function",
+        "line_text": "export function EvolveAlgorithmPicker({ onSelect, onDismiss, selected }: EvolveAlgorithmPickerProps) {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-model.test.ts",
+        "name": "only the skill the command names opens the setup dialog"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 3492,
+        "anchor": "if key == \"ed_algorithm\" and isinstance(value, str) and algorithms.is_registered(value):",
+        "line_text": "if key == \"ed_algorithm\" and isinstance(value, str) and algorithms.is_registered(value):"
+      },
+      "note": "原版做法：算法选择器可选 PUCT/OpenEvolve 并与 --algorithm 标志同步；插件做法：ed_algorithm 菜单切换 state/design.algorithm，命令 --algorithm 支持同样选择；结果相同：任务可指定两种算法之一；扩展多算法由 ALG 开发统一注册表。"
+    },
+    {
+      "id": "I16",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "设置/初始化门槛：未就绪与初始化中禁用操作、显式 Init、状态轮询防陈旧覆盖",
+      "source": {
+        "file": "apps/web/src/evolve/EvolveSetup.tsx",
+        "line": 19,
+        "anchor": "export function useEvolveStatus",
+        "line_text": "export function useEvolveStatus(client: EvolveApiClient) {"
+      },
+      "test": {
+        "file": "apps/web/tests/EvolveSetup.test.tsx",
+        "name": "Init is explicit, reports progress, adopts readiness and allows retry after failure"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_client.py",
+        "line": 43,
+        "anchor": "def numerical_status():",
+        "line_text": "def numerical_status():"
+      },
+      "note": "原版做法：EvolveSetup 未就绪/初始化中禁用操作，显式 Init 报告进度并允许失败重试；插件做法：setup_sd 自检与 runtime_client.numerical_status/prepare_numerical 自动准备数值环境并报告进度/错误，失败可重新自检重试；结果相同：未就绪时不能提交，初始化可重试且报错可读。"
+    },
+    {
+      "id": "I17",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "运行轮询：活跃卡片轮询、终态停止、卸载清理定时器、陈旧应答丢弃",
+      "source": {
+        "file": "apps/web/src/evolve/useEvolveRunPolling.ts",
+        "line": 22,
+        "anchor": "export function",
+        "line_text": "export function useEvolveRunPolling("
+      },
+      "test": {
+        "file": "apps/web/tests/EvolveRunPolling.test.tsx",
+        "name": "active cards poll, terminal and failed lists stop, and unmount clears the timer"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 4363,
+        "anchor": "async def repaint(self, ops, d):",
+        "line_text": "async def repaint(self, ops, d):"
+      },
+      "note": "原版做法：活跃卡片定时轮询、终态停止、卸载清理定时器；插件做法：搜索进度变化时扩展主动 save+repaint，终态后不再重绘，宿主会话卸载后无客户端定时器；结果相同：活跃期界面更新、终态后停止、无泄漏定时器。"
+    },
+    {
+      "id": "I18",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "标题压缩：长目标取首句/截断加省略号，去掉「任务：」标签",
+      "source": {
+        "file": "apps/web/src/evolve/model.ts",
+        "line": 120,
+        "anchor": "export function",
+        "line_text": "export function verdictOf(candidate: EvolveCandidateView): EvolveVerdict {"
+      },
+      "test": {
+        "file": "apps/web/tests/EvolveTitle.test.tsx",
+        "name": "a long brief becomes its first sentence, without the 任务： label"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 587,
+        "anchor": "def experiment_heading(d):",
+        "line_text": "def experiment_heading(d):"
+      },
+      "note": "原版做法：长目标取首句或截断加省略号并去掉「任务：」标签；插件做法：experiment_heading 按长度截断目标（110/180 字）并保留研究节点假设；结果相同：长目标在卡片中截断可读且可从详情查看完整目标。"
+    },
+    {
+      "id": "I19",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "断流恢复策略：最多 3 次、间隔 2 秒；正常结束不重连",
+      "source": {
+        "file": "apps/desktop/src/evolve/resume-policy.ts",
+        "line": 44,
+        "anchor": "export function decideResume",
+        "line_text": "export function decideResume(outcome: StreamOutcome, resumes: number): ResumeDecision {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-resume-policy.test.ts",
+        "name": "a dropped stream is resumed at most three times, two seconds apart"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_client.py",
+        "line": 322,
+        "anchor": "raise programs.SearchDisconnected(",
+        "line_text": "raise programs.SearchDisconnected("
+      },
+      "note": "原版做法：桌面断流最多重连 3 次、间隔 2 秒并续传事件；插件做法：runtime_client 在连接异常时最多重连 3 次、默认间隔 2 秒，用 seq 水位线续传并去重（c4）；结果相同：断流后自动恢复，候选和曲线不丢不重。"
+    },
+    {
+      "id": "I20",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "桌面运行轮询：恢复运行、失败容忍、会话切换不继承、隐藏窗口暂停、状态刷新",
+      "source": {
+        "file": "apps/desktop/src/evolve/use-evolve.ts",
+        "line": 91,
+        "anchor": "export function useEvolve",
+        "line_text": "export function useEvolve(client: ApiClient, sessionId: string | undefined): EvolveHandle {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/evolve-poll.test.ts",
+        "name": "a session switch does not inherit the previous session"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 4369,
+        "anchor": "async def render_targets(self, ops, targets):",
+        "line_text": "async def render_targets(self, ops, targets):"
+      },
+      "note": "原版做法：桌面运行轮询处理恢复/失败容忍/会话切换/隐藏窗口暂停；插件做法：会话状态按 session 隔离，宿主负责页面可见性与渲染调度，扩展只响应事件并重绘目标槽位；结果相同：切换会话不串状态，刷新/重开可恢复进度。"
+    },
+    {
+      "id": "I21",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "定向输入 UI：字段选择与方向对话框、基线编辑",
+      "source": {
+        "file": "apps/web/src/evolve/DirectionDialog.tsx",
+        "line": 10,
+        "anchor": "export function",
+        "line_text": "export function DirectionDialog({ chinese, task, initialAlgorithm, onClose, onConfirm, onGenerate, value }: {"
+      },
+      "test": {
+        "file": "packages/schema/src/evolve-direction.test.ts",
+        "name": "direction round trips only on an Evolve command with a terminal block"
+      },
+      "verdict": "可直接补齐",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 3492,
+        "anchor": "if key == \"ed_algorithm\" and isinstance(value, str) and algorithms.is_registered(value):",
+        "line_text": "if key == \"ed_algorithm\" and isinstance(value, str) and algorithms.is_registered(value):"
+      },
+      "note": "差距：原版 DirectionDialog/FieldDirection 选择可编辑字段并生成定向基线；插件面板无定向输入入口。计划：后续项（与 B12–B14 一致）。"
+    },
+    {
+      "id": "I22",
+      "group": "I",
+      "group_title": "桌面与网页界面（面板、图表、Diff、回放）",
+      "description": "运行回放：候选源码重建、事件序列可回放",
+      "source": {
+        "file": "services/evolve/tests/test_puct_engine.py",
+        "line": 323,
+        "anchor": "def test_a_search_emits_the_sequence_the_rest_of_the_system_reads",
+        "line_text": "def test_a_search_emits_the_sequence_the_rest_of_the_system_reads() -> None:"
+      },
+      "test": {
+        "file": "services/evolve/tests/test_puct_engine.py",
+        "name": "test_a_search_emits_the_sequence_the_rest_of_the_system_reads"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/search_service.py",
+        "line": 274,
+        "anchor": "def replay(run):",
+        "line_text": "def replay(run):"
+      },
+      "note": "原版做法：运行可从事件序列回放候选与分数；插件做法：search_service.replay 把历史 job 转为回放数据结构，extension 以 @experiment/@replay 在阅读器展示可回放树、曲线与候选源码；结果相同：完成/中止实验均可回放查看。"
+    },
+    {
+      "id": "J1",
+      "group": "J",
+      "group_title": "对话轨迹视图与导出",
+      "description": "轨迹账本：主/子 Agent 每请求的回复、工具调用/结果、MCP 调用逐行构建",
+      "source": {
+        "file": "apps/desktop/src/app/trajectory-ledger.ts",
+        "line": 271,
+        "anchor": "export function buildLedger",
+        "line_text": "export function buildLedger("
+      },
+      "test": {
+        "file": "apps/desktop/tests/trajectory-ledger.test.ts",
+        "name": "draws one row per recorded reply, call, result and MCP invocation of the main agent"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 3927,
+        "anchor": "def register(self, registrar):",
+        "line_text": "def register(self, registrar):"
+      },
+      "note": "需宿主提供：trajectory ops/事件或读取接口，使插件能读取会话历史账本并注入自己的视图（当前系统插件只有 turn.*/tool.* 实时事件）。插件现状：无轨迹账本实现。"
+    },
+    {
+      "id": "J2",
+      "group": "J",
+      "group_title": "对话轨迹视图与导出",
+      "description": "轨迹账本：从全索引编号请求、窗口分页、压缩标记置于请求行前、重试标记",
+      "source": {
+        "file": "apps/desktop/src/app/trajectory-ledger.ts",
+        "line": 639,
+        "anchor": "export function latestRequestWindow",
+        "line_text": "export function latestRequestWindow(requestIds: readonly string[], size = 20): string[] {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/trajectory-ledger.test.ts",
+        "name": "marks a re-assembled request as a retry and withholds its superseded rows"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/agent_tools.py",
+        "line": 35,
+        "anchor": "SPECS = {",
+        "line_text": "SPECS = {"
+      },
+      "note": "需宿主提供：轨迹请求窗口/分页/压缩标记与重试标记的数据面（trajectory.* 10 个 RPC 存在但未向系统插件开放）。插件现状：插件只能监听实时工具/轮次事件，不能读取历史轨迹。"
+    },
+    {
+      "id": "J3",
+      "group": "J",
+      "group_title": "对话轨迹视图与导出",
+      "description": "轨迹账本：子 Agent 任务调用配对与孤立子 Agent 分组",
+      "source": {
+        "file": "apps/desktop/src/app/trajectory-ledger.ts",
+        "line": 184,
+        "anchor": "export interface LedgerSubagent",
+        "line_text": "export interface LedgerSubagent {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/trajectory-ledger.test.ts",
+        "name": "pairs a task call with the sub-agent delegated from its run"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/agent_tools.py",
+        "line": 35,
+        "anchor": "SPECS = {",
+        "line_text": "SPECS = {"
+      },
+      "note": "需宿主提供：子 Agent 谱系与运行归属数据（trajectory subjects/sequences），插件无接口查询。插件现状：未实现子 Agent 轨迹分组。"
+    },
+    {
+      "id": "J4",
+      "group": "J",
+      "group_title": "对话轨迹视图与导出",
+      "description": "轨迹搜索：仅匹配行展示字段、忽略大小写、折叠工具调用结果、按子 Agent 标签查找",
+      "source": {
+        "file": "apps/desktop/src/app/trajectory-search.ts",
+        "line": 32,
+        "anchor": "export function matchesQuery",
+        "line_text": "export function matchesQuery(haystack: string, query: string): boolean {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/trajectory-search.test.ts",
+        "name": "folds tool calls and results, but never a delegation row"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/agent_tools.py",
+        "line": 35,
+        "anchor": "SPECS = {",
+        "line_text": "SPECS = {"
+      },
+      "note": "需宿主提供：轨迹搜索所需的历史记录读取接口；插件现状：插件只能搜索当前会话状态中的版本/证据，不提供轨迹搜索。"
+    },
+    {
+      "id": "J5",
+      "group": "J",
+      "group_title": "对话轨迹视图与导出",
+      "description": "轨迹时间轴：缩放/平移不越界、像素与时间互映、等宽/真实时间布局、密集降采样",
+      "source": {
+        "file": "apps/desktop/src/app/trajectory-time-scale.ts",
+        "line": 72,
+        "anchor": "export function zoomDomain",
+        "line_text": "export function zoomDomain(domain: TimeDomain, full: TimeDomain, factor: number, anchor: number): TimeDomain {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/trajectory-time-scale.test.ts",
+        "name": "zooms around the cursor and stays inside the recorded span"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/agent_tools.py",
+        "line": 35,
+        "anchor": "SPECS = {",
+        "line_text": "SPECS = {"
+      },
+      "note": "需宿主提供：轨迹时间轴数据（各记录时间戳与区间）；插件现状：未实现时间轴视图。"
+    },
+    {
+      "id": "J6",
+      "group": "J",
+      "group_title": "对话轨迹视图与导出",
+      "description": "轨迹视图：绘制请求行/记录项/首提示、展开子 Agent、空会话说明、翻页",
+      "source": {
+        "file": "apps/desktop/src/views/Trajectory.tsx",
+        "line": 322,
+        "anchor": "export function Trajectory",
+        "line_text": "export function Trajectory({ client, sessionId, onClose, model, running = false, pollMs = LIVE_POLL_MS }: Props) {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/trajectory-view.test.tsx",
+        "name": "draws the request rows, the recorded entries and the first prompt"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 3927,
+        "anchor": "def register(self, registrar):",
+        "line_text": "def register(self, registrar):"
+      },
+      "note": "需宿主提供：轨迹视图/渲染槽位或轨迹数据读取接口；插件现状：WorkSwarm 轨迹 UI 默认关闭且无插件 trajectory ops，插件不能把 Evolve/Idea Tree 事件写入 Session 轨迹。"
+    },
+    {
+      "id": "J7",
+      "group": "J",
+      "group_title": "对话轨迹视图与导出",
+      "description": "轨迹视图：实时轮询、原始 JSON 预览、筛选与折叠工具栏、命中项定位",
+      "source": {
+        "file": "apps/desktop/src/views/TrajectoryTimeline.tsx",
+        "line": 62,
+        "anchor": "export function TrajectoryTimeline",
+        "line_text": "export function TrajectoryTimeline({"
+      },
+      "test": {
+        "file": "apps/desktop/tests/trajectory-view.test.tsx",
+        "name": "filters the ledger by what a row says and opens the fold that hides a hit"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 3927,
+        "anchor": "def register(self, registrar):",
+        "line_text": "def register(self, registrar):"
+      },
+      "note": "需宿主提供：同 J6，实时/历史轨迹事件与筛选接口；插件现状：仅能用自己的回放阅读器查看 Evolve 记录。"
+    },
+    {
+      "id": "J8",
+      "group": "J",
+      "group_title": "对话轨迹视图与导出",
+      "description": "NDJSON 导出：标题清洗与分钟时间戳、文件名按编码字节截断、先选目的地再请求",
+      "source": {
+        "file": "apps/desktop/src/app/trajectory-export.ts",
+        "line": 79,
+        "anchor": "export async function saveTrajectoryExport",
+        "line_text": "export async function saveTrajectoryExport(options: TrajectoryExportOptions): Promise<TrajectoryExportResult | null> {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/trajectory-export.test.ts",
+        "name": "asks for a destination before it fetches, so a cancel costs no request"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 1283,
+        "anchor": "export_sd",
+        "line_text": "export = action(\"导出研究包\", \"export_sd\", openPanel=\"reader\")"
+      },
+      "note": "需宿主提供：会话轨迹 NDJSON 导出接口或导出事件接入；插件现状：插件提供成果/研究包导出（export_sd）和 Evolve 回放，但不导出宿主会话轨迹 NDJSON。"
+    },
+    {
+      "id": "J9",
+      "group": "J",
+      "group_title": "对话轨迹视图与导出",
+      "description": "NDJSON 导出：取消保存不发请求、流式写入、写入失败上报、浏览器回退下载",
+      "source": {
+        "file": "apps/desktop/src/app/trajectory-export.ts",
+        "line": 51,
+        "anchor": "export interface TrajectoryExportOptions",
+        "line_text": "export interface TrajectoryExportOptions extends TrajectoryExportTargets {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/trajectory-export.test.ts",
+        "name": "streams the response into the destination the shell issued"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 1283,
+        "anchor": "export_sd",
+        "line_text": "export = action(\"导出研究包\", \"export_sd\", openPanel=\"reader\")"
+      },
+      "note": "需宿主提供：同 J8，文件保存对话框/流式导出通道；插件现状：只有插件自有导出页面与下载，无会话轨迹导出。"
+    },
+    {
+      "id": "J10",
+      "group": "J",
+      "group_title": "对话轨迹视图与导出",
+      "description": "轨迹 API 客户端：按 id 读节点、批量请求逗号分隔 id、空列表本地应答、转发 abort",
+      "source": {
+        "file": "apps/desktop/src/api/trajectory.ts",
+        "line": 20,
+        "anchor": "export",
+        "line_text": "export type TrajectoryKind = \"state\" | \"input\" | \"output\" | \"thinking\" | \"tool\" | \"mcp\" | \"lifecycle\";"
+      },
+      "test": {
+        "file": "apps/desktop/tests/api-trajectory.test.ts",
+        "name": "asks for a batch of requests as one comma-separated ids parameter"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/agent_tools.py",
+        "line": 35,
+        "anchor": "SPECS = {",
+        "line_text": "SPECS = {"
+      },
+      "note": "需宿主提供：轨迹查询 API 的插件访问方式；插件现状：无 trajectory 工具/ops。"
+    },
+    {
+      "id": "K1",
+      "group": "K",
+      "group_title": "单轮用量与设置用量对账",
+      "description": "单轮用量按持久化 run ID 匹配，保留后端总计，不混入其他轮次",
+      "source": {
+        "file": "apps/desktop/src/app/use-turn-usage.ts",
+        "line": 16,
+        "anchor": "export function indexTurnUsage",
+        "line_text": "export function indexTurnUsage(summary: SessionUsageSummary, runs: readonly Pick<SessionRun, \"id\" | \"assistantMessageId\">[]) {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/turn-usage.test.tsx",
+        "name": "turn usage uses durable run IDs, keeps the backend total and does not mix in other turns"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 2738,
+        "anchor": "def usage_guide(mode):",
+        "line_text": "def usage_guide(mode):"
+      },
+      "note": "需宿主提供：逐轮 run usage 明细接口（runId、输入/输出/缓存 token）；插件现状：只能通过 ops.session.usage 获取当前上下文估算与监听 context.usage.updated，无法读取历史逐轮用量做对账。"
+    },
+    {
+      "id": "K2",
+      "group": "K",
+      "group_title": "单轮用量与设置用量对账",
+      "description": "部分报告保持部分，已报告 0 与缺失缓存字段可区分",
+      "source": {
+        "file": "apps/desktop/src/app/use-turn-usage.ts",
+        "line": 9,
+        "anchor": "export interface TurnUsageData",
+        "line_text": "export interface TurnUsageData {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/turn-usage.test.tsx",
+        "name": "partial reports stay partial; reported zero and absent cache fields remain distinct"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 2738,
+        "anchor": "def usage_guide(mode):",
+        "line_text": "def usage_guide(mode):"
+      },
+      "note": "需宿主提供：用量字段完整性/未知与 0 区分的数据契约；插件现状：插件侧无用量数据面，无法呈现部分报告。"
+    },
+    {
+      "id": "K3",
+      "group": "K",
+      "group_title": "单轮用量与设置用量对账",
+      "description": "单轮用量展示：完成回答旁显示紧凑条目，流式正文不显示；会话 usage 端点按 session id 编码",
+      "source": {
+        "file": "apps/desktop/src/views/TurnUsage.tsx",
+        "line": 21,
+        "anchor": "export function TurnUsage",
+        "line_text": "export function TurnUsageDetails({ data }: { data: TurnUsageData }) {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/turn-usage.test.tsx",
+        "name": "a completed answer has a compact per-turn usage entry beside copy; streaming prose has none"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 2738,
+        "anchor": "def usage_guide(mode):",
+        "line_text": "def usage_guide(mode):"
+      },
+      "note": "需宿主提供：消息级用量展示槽位或接口；插件现状：插件只在实验摘要里有自己的 modelTokens/usageKnown，不接管宿主单轮用量展示。"
+    },
+    {
+      "id": "K4",
+      "group": "K",
+      "group_title": "单轮用量与设置用量对账",
+      "description": "会话切换忽略过期用量应答，普通重渲染不重复请求",
+      "source": {
+        "file": "apps/desktop/src/app/use-turn-usage.ts",
+        "line": 43,
+        "anchor": "export function useTurnUsage",
+        "line_text": "export function useTurnUsage(client: ApiClient, sessionId: string | undefined, revision: string) {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/turn-usage.test.tsx",
+        "name": "session switches ignore delayed usage and ordinary rerenders do not request again"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 2738,
+        "anchor": "def usage_guide(mode):",
+        "line_text": "def usage_guide(mode):"
+      },
+      "note": "需宿主提供：会话切换/重渲染时的用量缓存与失效管理；插件现状：无相关代码，仅有宿主状态版本化机制。"
+    },
+    {
+      "id": "K5",
+      "group": "K",
+      "group_title": "单轮用量与设置用量对账",
+      "description": "用量读取失败可重试，刷新失败保留上次确认数据",
+      "source": {
+        "file": "apps/desktop/src/views/TurnUsage.tsx",
+        "line": 21,
+        "anchor": "export function TurnUsageDetails",
+        "line_text": "export function TurnUsageDetails({ data }: { data: TurnUsageData }) {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/turn-usage.test.tsx",
+        "name": "failed usage can be retried and a failed refresh retains the last confirmed data"
+      },
+      "verdict": "依赖宿主",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 2738,
+        "anchor": "def usage_guide(mode):",
+        "line_text": "def usage_guide(mode):"
+      },
+      "note": "需宿主提供：用量失败重试与上次数据保留的数据面；插件现状：无用量请求逻辑。"
+    },
+    {
+      "id": "K6",
+      "group": "K",
+      "group_title": "单轮用量与设置用量对账",
+      "description": "用量设置日期范围按本地日历日，跨时区/夏令时/跨月边界正确",
+      "source": {
+        "file": "apps/desktop/src/app/usage-format.ts",
+        "line": 29,
+        "anchor": "export function usageFilters",
+        "line_text": "export function usageFilters(range: UsageRange, now = new Date(), timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone): Pick<ModelUs"
+      },
+      "test": {
+        "file": "apps/desktop/tests/model-usage-settings.test.tsx",
+        "name": "usage date ranges use local calendar days across time zones, DST and month boundaries"
+      },
+      "verdict": "不适用",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 874,
+        "anchor": "def view(slot, state, image_url=None, files=None, preview=None):",
+        "line_text": "def view(slot, state, image_url=None, files=None, preview=None):"
+      },
+      "note": "缺失部件：插件没有独立的用量设置页；该页面由 WorkSwarm 宿主设置页承接，插件不复刻。原因：方案约定模型与用量复用宿主界面。"
+    },
+    {
+      "id": "K7",
+      "group": "K",
+      "group_title": "单轮用量与设置用量对账",
+      "description": "日模型聚合保留 profile、报告总量与源数据；未知 token 字段不同于真 0",
+      "source": {
+        "file": "apps/desktop/src/app/usage-format.ts",
+        "line": 51,
+        "anchor": "export function modelUsageRows",
+        "line_text": "export function modelUsageRows(daily: DailyModelUsageSummary[]): ModelUsageRow[] {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/model-usage-settings.test.tsx",
+        "name": "daily model aggregation preserves profiles, reported totals and source data"
+      },
+      "verdict": "不适用",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 874,
+        "anchor": "def view(slot, state, image_url=None, files=None, preview=None):",
+        "line_text": "def view(slot, state, image_url=None, files=None, preview=None):"
+      },
+      "note": "缺失部件：插件没有独立的用量设置页/模型用量表；由宿主设置页承接。原因：避免与宿主重复实现。"
+    },
+    {
+      "id": "K8",
+      "group": "K",
+      "group_title": "单轮用量与设置用量对账",
+      "description": "用量设置展示三指标与平铺模型表，无成本/层级控件；未报告显示破折号并有完整性说明",
+      "source": {
+        "file": "apps/web/src/UsagePage.tsx",
+        "line": 150,
+        "anchor": "export function",
+        "line_text": "export function formatChartNumber(value: number): string {"
+      },
+      "test": {
+        "file": "apps/desktop/tests/model-usage-settings.test.tsx",
+        "name": "usage settings show three metrics and a flat model table without cost or hierarchy controls"
+      },
+      "verdict": "不适用",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 874,
+        "anchor": "def view(slot, state, image_url=None, files=None, preview=None):",
+        "line_text": "def view(slot, state, image_url=None, files=None, preview=None):"
+      },
+      "note": "缺失部件：插件没有用量统计图表组件；由宿主用量页承接。原因：模型与用量复用宿主界面。"
+    },
+    {
+      "id": "K9",
+      "group": "K",
+      "group_title": "单轮用量与设置用量对账",
+      "description": "用量 API 请求部署统计（不按项目过滤、不带汇率）；切换周期忽略迟到应答、缓存绘制",
+      "source": {
+        "file": "apps/web/src/UsagePage.tsx",
+        "line": 960,
+        "anchor": "export function UsagePage",
+        "line_text": "export function UsagePage({"
+      },
+      "test": {
+        "file": "apps/desktop/tests/model-usage-settings.test.tsx",
+        "name": "the usage API requests deployment statistics without project filtering or exchange rates"
+      },
+      "verdict": "不适用",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 874,
+        "anchor": "def view(slot, state, image_url=None, files=None, preview=None):",
+        "line_text": "def view(slot, state, image_url=None, files=None, preview=None):"
+      },
+      "note": "缺失部件：插件无独立用量页与 API 客户端；由宿主用量页承接。原因：同上。"
+    },
+    {
+      "id": "K10",
+      "group": "K",
+      "group_title": "单轮用量与设置用量对账",
+      "description": "用量页：缺失 token 字段省略不显示为未报告，紧凑计数不向上进单位，日期预设取最新",
+      "source": {
+        "file": "apps/web/src/UsagePage.tsx",
+        "line": 960,
+        "anchor": "export function UsagePage",
+        "line_text": "export function UsagePage({"
+      },
+      "test": {
+        "file": "apps/web/tests/UsagePage.test.tsx",
+        "name": "USG-011 usage formatting omits missing token fields instead of unreported"
+      },
+      "verdict": "不适用",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/extension.py",
+        "line": 874,
+        "anchor": "def view(slot, state, image_url=None, files=None, preview=None):",
+        "line_text": "def view(slot, state, image_url=None, files=None, preview=None):"
+      },
+      "note": "缺失部件：插件无独立用量页格式化/快捷范围组件；由宿主用量页承接。原因：同上。"
+    },
+    {
+      "id": "L1",
+      "group": "L",
+      "group_title": "安装版 Evolve 运行时门槛、初始化与修复",
+      "description": "运行时状态机 not_initialized/installing/ready/error 与 canInitialize",
+      "source": {
+        "file": "services/launcher/src/evolve-runtime.ts",
+        "line": 21,
+        "anchor": "export interface EvolveRuntimeStatus",
+        "line_text": "export interface EvolveRuntimeStatus {"
+      },
+      "test": {
+        "file": "services/launcher/src/evolve-runtime.test.ts",
+        "name": "restore is zero-download; explicit init starts owned socket with auth, no inherited model credential, then stops"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_client.py",
+        "line": 43,
+        "anchor": "def numerical_status():",
+        "line_text": "def numerical_status():"
+      },
+      "note": "原版做法：launcher EvolveRuntime 状态机 not_initialized/installing/ready/error；插件做法：runtime_client.numerical_status/prepare_numerical 与 setup_sd 自检报告环境准备/已就绪/失败原因，缺失组件时拦截提交并给修复提示；结果相同：用户看到未就绪原因，修复后能提交小预算任务。"
+    },
+    {
+      "id": "L2",
+      "group": "L",
+      "group_title": "安装版 Evolve 运行时门槛、初始化与修复",
+      "description": "安装：发布版本与冻结运行时锁精确校验、校验和验证",
+      "source": {
+        "file": "services/launcher/src/evolve-install.ts",
+        "line": 23,
+        "anchor": "MAX_INSTALL_BYTES",
+        "line_text": "const MAX_INSTALL_BYTES = 1024 * 1024 * 1024;"
+      },
+      "test": {
+        "file": "services/launcher/src/evolve-install.test.ts",
+        "name": "release identity and frozen runtime lock are exact and checksum verified"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_env.py",
+        "line": 45,
+        "anchor": "def inventory():",
+        "line_text": "def inventory():"
+      },
+      "note": "原版做法：evolve-install 校验发布版本与冻结运行时锁/校验和；插件做法：runtime_env 校验离线 index SHA(BUNDLE)、各 runtime zip SHA、文件数与平台，runtime-requirements lock 哈希决定环境目录；结果相同：被篡改或不匹配的环境不会启用。"
+    },
+    {
+      "id": "L3",
+      "group": "L",
+      "group_title": "安装版 Evolve 运行时门槛、初始化与修复",
+      "description": "安装失败：截断/超限/HTTP 错误/同大小校验不符不提升并允许重试",
+      "source": {
+        "file": "services/launcher/src/evolve-install.ts",
+        "line": 29,
+        "anchor": "export const EXTRACT_EVOLVE",
+        "line_text": "export const EXTRACT_EVOLVE = String.raw`"
+      },
+      "test": {
+        "file": "services/launcher/src/evolve-install.test.ts",
+        "name": "truncated, oversized, HTTP-error and same-sized checksum-mismatch archives fail without promotion and permit retry"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_env.py",
+        "line": 91,
+        "anchor": "def prepare_bundle(root):",
+        "line_text": "def prepare_bundle(root):"
+      },
+      "note": "原版做法：截断/超限/HTTP 错误/校验不符不提升并允许重试；插件做法：unpack 在临时目录校验每个 zip/SHA/条目后原子 rename 到正式目录，失败清理暂存并返回可重试错误；结果相同：失败不会留下半成品环境。"
+    },
+    {
+      "id": "L4",
+      "group": "L",
+      "group_title": "安装版 Evolve 运行时门槛、初始化与修复",
+      "description": "每安装令牌：并发下私有权限恢复、不联网、拒绝跟随托管目录/令牌软链",
+      "source": {
+        "file": "services/launcher/src/evolve-install.ts",
+        "line": 25,
+        "anchor": "MARKER",
+        "line_text": "const MARKER = \".evolve-install.json\";"
+      },
+      "test": {
+        "file": "services/launcher/src/evolve-install.test.ts",
+        "name": "installed runtime restores one per-install token under concurrency with private permissions and no network"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_env.py",
+        "line": 132,
+        "anchor": "def install_lock(root):",
+        "line_text": "def install_lock(root):"
+      },
+      "note": "原版做法：并发下恢复每安装私有令牌、拒绝软链/托管目录、无网络；插件做法：install_lock 串行化准备，目录 0700、拒绝软链路径，内置环境准备不联网；结果相同：并发准备安全、权限私有、离线可完成。"
+    },
+    {
+      "id": "L5",
+      "group": "L",
+      "group_title": "安装版 Evolve 运行时门槛、初始化与修复",
+      "description": "归档解包安全：仅提取正规 Evolve 源文件，拒绝路径穿越/绝对路径/反斜杠/链接/特殊文件/超限",
+      "source": {
+        "file": "services/launcher/src/evolve-archive.test.ts",
+        "line": 54,
+        "anchor": "only regular Evolve source is extracted to the interpreter site directory",
+        "line_text": "test(\"only regular Evolve source is extracted to the interpreter site directory\", async () => {"
+      },
+      "test": {
+        "file": "services/launcher/src/evolve-archive.test.ts",
+        "name": "only regular Evolve source is extracted to the interpreter site directory"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_env.py",
+        "line": 58,
+        "anchor": "def unpack(index, target):",
+        "line_text": "def unpack(index, target):"
+      },
+      "note": "原版做法：归档解包仅接受正规 Evolve 源文件，拒绝穿越/绝对路径/反斜杠/链接/特殊文件/超限；插件做法：unpack 校验 max 大小/条目数、external_attr==0o100644、路径分量非空/非./..、无反斜杠或冒号；结果相同：危险条目被拒绝，只写常规文件。"
+    },
+    {
+      "id": "L6",
+      "group": "L",
+      "group_title": "安装版 Evolve 运行时门槛、初始化与修复",
+      "description": "冻结依赖清单 EVOLVE_REQUIREMENTS 与锁文件导出一致",
+      "source": {
+        "file": "services/launcher/src/evolve-lock.ts",
+        "line": 17,
+        "anchor": "EVOLVE_REQUIREMENTS",
+        "line_text": "// EVOLVE_REQUIREMENTS is a snapshot of that export, so it has to be"
+      },
+      "test": {
+        "file": "services/launcher/src/evolve-install.test.ts",
+        "name": "offline frozen dependency export matches the shipped lock byte for byte"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_env.py",
+        "line": 15,
+        "anchor": "LOCK = HERE / \"runtime-requirements.txt\"",
+        "line_text": "LOCK = HERE / \"runtime-requirements.txt\""
+      },
+      "note": "原版做法：冻结依赖清单 EVOLVE_REQUIREMENTS 与锁导出一致；插件做法：runtime-requirements.txt 与 offline-wheels.json 随包构建，runtime_env 以两文件内容哈希目录并离线安装；结果相同：依赖版本由包锁定、离线可复现。"
+    },
+    {
+      "id": "L7",
+      "group": "L",
+      "group_title": "安装版 Evolve 运行时门槛、初始化与修复",
+      "description": "启动/认证/健康检查超时与失败可重试；意外退出清除端点；显式重试恢复",
+      "source": {
+        "file": "services/launcher/src/evolve-runtime.ts",
+        "line": 26,
+        "anchor": "export interface EvolveRuntimeIo",
+        "line_text": "export interface EvolveRuntimeIo {"
+      },
+      "test": {
+        "file": "services/launcher/src/evolve-runtime.test.ts",
+        "name": "unexpected child exit clears its endpoint; explicit retry restores it"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_client.py",
+        "line": 62,
+        "anchor": "async def prepare_numerical():",
+        "line_text": "async def prepare_numerical():"
+      },
+      "note": "原版做法：启动/认证/健康检查超时与失败可重试，意外退出清端点；插件做法：prepare_numerical/runtime_env.works 自检导入与依赖，setup_sd.ready_server 健康检查，失败由 runtime_env.explain 给出修复提示并可重新自检；结果相同：失败可诊断、修复后可恢复。"
+    },
+    {
+      "id": "L8",
+      "group": "L",
+      "group_title": "安装版 Evolve 运行时门槛、初始化与修复",
+      "description": "关闭期间初始化不发布迟到安装；就绪期间退出不重发死子进程",
+      "source": {
+        "file": "services/launcher/src/evolve-runtime.ts",
+        "line": 68,
+        "anchor": "class EvolveRuntime",
+        "line_text": "export class EvolveRuntime {"
+      },
+      "test": {
+        "file": "services/launcher/src/evolve-runtime.test.ts",
+        "name": "shutdown during initialization cannot publish or spawn a late installation"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_env.py",
+        "line": 91,
+        "anchor": "def prepare_bundle(root):",
+        "line_text": "def prepare_bundle(root):"
+      },
+      "note": "原版做法：关闭期间初始化不发布迟到安装；插件做法：环境解压在临时目录完成后原子切换，进程中断不会替换已验证目录（.verified 标记）；结果相同：不会发布不完整环境。"
+    },
+    {
+      "id": "L9",
+      "group": "L",
+      "group_title": "安装版 Evolve 运行时门槛、初始化与修复",
+      "description": "受管边车只接收候选/日志设置与源码预置设置，不继承模型凭证",
+      "source": {
+        "file": "services/launcher/src/evolve-runtime.ts",
+        "line": 48,
+        "anchor": "evolveStartupTimeoutMs",
+        "line_text": "export function evolveStartupTimeoutMs(env: NodeJS.ProcessEnv): number {"
+      },
+      "test": {
+        "file": "services/launcher/src/evolve-runtime.test.ts",
+        "name": "owned sidecars receive documented candidate/log settings, with source-only provisioning settings and no model secrets"
+      },
+      "verdict": "等价",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_env.py",
+        "line": 220,
+        "anchor": "def run(cmd, limit=30):",
+        "line_text": "def run(cmd, limit=30):"
+      },
+      "note": "原版做法：受管边车只接收候选/日志设置与源码预置设置，不继承模型凭证；插件做法：runtime_env.run 只保留 HOME/PATH/代理/TLS 等白名单环境变量并设 PIP_CONFIG_FILE=/dev/null，sdresearch MCP 配置 env={}；结果相同：模型凭证不会传给评估器/子进程。"
+    },
+    {
+      "id": "L10",
+      "group": "L",
+      "group_title": "安装版 Evolve 运行时门槛、初始化与修复",
+      "description": "源码/容器栈桥接与私有控制面生命周期（同一套 socket/凭证/启停）",
+      "source": {
+        "file": "services/launcher/src/source-evolve.ts",
+        "line": 24,
+        "anchor": "export async function startSourceEvolve",
+        "line_text": "export async function startSourceEvolve(python: string, dataDir: string, stateFile: string, signal?: AbortSignal): Promise<EvolveControl> {"
+      },
+      "test": {
+        "file": "services/launcher/src/source-evolve.test.ts",
+        "name": "explicit source runtime uses the same owned socket, private credential and control lifecycle"
+      },
+      "verdict": "不适用",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_client.py",
+        "line": 97,
+        "anchor": "async def transport(kind, payload):",
+        "line_text": "async def transport(kind, payload):"
+      },
+      "note": "缺失部件：插件没有独立 launcher 控制面和自有边车子进程，搜索运行在 WorkSwarm 托管的 MCP 进程中。原因：插件化方案把进程生命周期交给宿主。"
+    },
+    {
+      "id": "L11",
+      "group": "L",
+      "group_title": "安装版 Evolve 运行时门槛、初始化与修复",
+      "description": "源码栈 CLI 就绪原子化与 SIGTERM 停止控制面与边车",
+      "source": {
+        "file": "services/launcher/src/source-evolve.ts",
+        "line": 24,
+        "anchor": "startSourceEvolve",
+        "line_text": "export async function startSourceEvolve(python: string, dataDir: string, stateFile: string, signal?: AbortSignal): Promise<EvolveControl> {"
+      },
+      "test": {
+        "file": "services/launcher/src/source-evolve.test.ts",
+        "name": "source-stack CLI readiness is atomic and SIGTERM stops both control and owned sidecar"
+      },
+      "verdict": "不适用",
+      "plugin": {
+        "file": "extensions/science-discovery/package/plugins/research/runtime_client.py",
+        "line": 97,
+        "anchor": "async def transport(kind, payload):",
+        "line_text": "async def transport(kind, payload):"
+      },
+      "note": "缺失部件：插件无源码/容器栈 CLI 桥接部件；运行进程由 WorkSwarm 宿主管理。原因：同上。"
+    }
+  ]
+}

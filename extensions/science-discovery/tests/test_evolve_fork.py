@@ -269,7 +269,7 @@ class DatasetFork(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(d["workers"], 1)
         self.assertFalse(d["local"] or d.get("extended") or d.get("model") or d.get("probe"))
         self.assertEqual(d["dataset"], old["design"]["dataset"])
-        self.assertIn("核对基线代码", str(ui.composer_controls(self.s)))
+        self.assertIn("核对基线代码", str(ui.view(ui.ABOVE, self.s)))
         self.assertTrue(design.source(d).endswith("best"))
         self.assertNotIn("x,y", str(d))
         self.assertEqual(await programs.frozen(self.ops, d), ["best", self.files["data.csv"]])

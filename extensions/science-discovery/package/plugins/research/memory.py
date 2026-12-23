@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from .sciencediscovery_memory_graph.local_graph import Graph
 from .lab import digest, experiment_goal, receipt_title
+from . import evolve_algorithms as algorithms
 from .report_refs import cited
 
 
@@ -54,7 +55,7 @@ def project(state):
     def execution(version, result, job, tool):
         """Mirror a recorded invocation, never infer execution from the tool name."""
         source = {"local": "本地参数搜索", "project": "项目候选", "model": "模型生成"}
-        method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
+        method = algorithms.label_for_method(job["method"])
         title = f"v{version['id']} · {method} · " + source.get(job.get("provider"), "实验运行")
         details = [tool["name"], "实验编号 " + job["id"]]
         if isinstance(job.get("calls"), int):
@@ -205,7 +206,7 @@ def project(state):
                         "权重 " + str(round(spec["weight"] * 100)) + "%",
                     )
         if job:
-            method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
+            method = algorithms.label_for_method(job["method"])
             anchor = (job.get("link") or {}).get("number")
             n.props["experiment"] = method + (f" · 节点 {anchor}" if anchor else "")
             if job.get("objective"):
@@ -292,7 +293,7 @@ def project(state):
               "failed": "未完成", "cancelled": "已取消"}
     owner = nodes.get("b" + str(d.get("ix", 0)))
     if owner and d.get("objective") and d.get("id") and d.get("status") in labels:
-        method = "OpenEvolve" if d.get("algorithm") == "openevolve" else "PUCT"
+        method = algorithms.display(d.get("algorithm", "puct"))
         draft = add("draft-" + d["id"], "实验", d["objective"][:240],
                     method + " · " + labels[d["status"]])
         link(owner, draft, "实验设计")

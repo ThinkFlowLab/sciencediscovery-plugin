@@ -1,0 +1,259 @@
+{
+  "session_id": "web_1a29b766851_639ecb160ed3",
+  "package": "science.discovery.research",
+  "version": "0.9.245",
+  "frames": {
+    "conversation.input.above|evolveTask": {
+      "component": "Card",
+      "title": null,
+      "texts": [
+        "程序演进实验",
+        "按给定数列预测下一项，比较零增长基线与线性外推的平均绝对误差",
+        "PUCT · 已完成 · 成果 v1"
+      ],
+      "images": [],
+      "buttons": [
+        {
+          "value": "打开 Evolve 面板",
+          "id": "ed_board",
+          "openPanel": "evolve"
+        }
+      ],
+      "has_page_evolve": false
+    },
+    "conversation.input.below|mode": {
+      "component": "Box",
+      "title": null,
+      "texts": [],
+      "images": [],
+      "buttons": [],
+      "has_page_evolve": false
+    },
+    "conversation.panel.right|notebook": {
+      "component": "Panel",
+      "title": "科研笔记",
+      "texts": [
+        "开始研究",
+        "拆解问题，比较假设",
+        "迭代优化，验证效果",
+        "更多任务",
+        "⌄",
+        "调研、设计、分析、复核或写报告，按需选择。",
+        "在主对话发送「科研帮助」看示例。首次使用请到「设置 → 模型」选择模型。",
+        "实验进展",
+        "程序演进实验",
+        "按给定数列预测下一项，比较零增长基线与线性外推的平均绝对误差",
+        "最佳分数",
+        "1 +12.7%",
+        "有效候选",
+        "2/2",
+        "代数",
+        "1",
+        "算法",
+        "PUCT",
+        "Token",
+        "—",
+        "最佳分数曲线",
+        "1 个新候选",
+        "测试分片 · mae",
+        "基线",
+        "2.5",
+        "优选 #1",
+        "0",
+        "变化",
+        "-100.00%",
+        "指标越低越好",
+        "搜索树",
+        "复评 · 归一化得分 · 已尝试 1 / 1",
+        "新候选计分 1 · 未计分 0",
+        "归一化得分达到目标，搜索结束。复评指标为 0，仅代表本组样本与评分规则下的结果。建议用独立参照和新样本复核。",
+        "baseline.py",
+        "试跑 MAE ↓  2.25",
+        "0.8875",
+        "候选 1",
+        "复评 MAE ↓  0",
+        "优选"
+      ],
+      "images": [
+        {
+          "src": "/extension-assets/_agent/WyIiLCJ3ZWJfMWEyOWI3NjY4NTFfNjM5ZWNiMTYwZWQzIiwiIl0/hpeW90ixPzt7IR5oBM-K2lFMKGUnddp8wVBetc3q2dc/evolve-chart.svg",
+          "alt": "最佳分数曲线"
+        },
+        {
+          "src": "/extension-assets/_agent/WyIiLCJ3ZWJfMWEyOWI3NjY4NTFfNjM5ZWNiMTYwZWQzIiwiIl0/xwzJKts6ia2ohSaTMuL9mF0qqwWDRlNjggcY4EpTPKU/evolve-tree.svg",
+          "alt": "搜索树"
+        }
+      ],
+      "buttons": [
+        {
+          "value": "研究树",
+          "id": "page_tree",
+          "openPanel": null
+        },
+        {
+          "value": "成果",
+          "id": "page_versions",
+          "openPanel": null
+        },
+        {
+          "value": "预览",
+          "id": "page_preview",
+          "openPanel": null
+        },
+        {
+          "value": "文献",
+          "id": "page_papers",
+          "openPanel": null
+        },
+        {
+          "value": "图谱",
+          "id": "memory",
+          "openPanel": "reader"
+        },
+        {
+          "value": "",
+          "id": "tools",
+          "openPanel": null
+        },
+        {
+          "value": "已保存的研究",
+          "id": "carry_list",
+          "openPanel": null
+        },
+        {
+          "value": "研究思路树",
+          "id": "pick_tree",
+          "openPanel": null
+        },
+        {
+          "value": "程序演进实验",
+          "id": "pick_evolve",
+          "openPanel": "evolve"
+        },
+        {
+          "value": "搜索回放",
+          "id": "ed_replay",
+          "openPanel": "reader"
+        },
+        {
+          "value": "成果溯源",
+          "id": "ed_trace",
+          "openPanel": null
+        },
+        {
+          "value": "开启任务记忆",
+          "id": "ed_memory",
+          "openPanel": null
+        },
+        {
+          "value": "v1 · PUCT",
+          "id": "ed_history_5645bba29ac5433e98c9b2b198e418f7",
+          "openPanel": "reader"
+        }
+      ],
+      "has_page_evolve": false
+    },
+    "conversation.panel.right|evolve": {
+      "component": "Panel",
+      "title": "Evolve",
+      "texts": [
+        "实验进展",
+        "程序演进实验",
+        "按给定数列预测下一项，比较零增长基线与线性外推的平均绝对误差",
+        "最佳分数",
+        "1 +12.7%",
+        "有效候选",
+        "2/2",
+        "代数",
+        "1",
+        "算法",
+        "PUCT",
+        "Token",
+        "—",
+        "最佳分数曲线",
+        "1 个新候选",
+        "测试分片 · mae",
+        "基线",
+        "2.5",
+        "优选 #1",
+        "0",
+        "变化",
+        "-100.00%",
+        "指标越低越好",
+        "搜索树",
+        "复评 · 归一化得分 · 已尝试 1 / 1",
+        "新候选计分 1 · 未计分 0",
+        "归一化得分达到目标，搜索结束。复评指标为 0，仅代表本组样本与评分规则下的结果。建议用独立参照和新样本复核。",
+        "baseline.py",
+        "试跑 MAE ↓  2.25",
+        "0.8875",
+        "候选 1",
+        "复评 MAE ↓  0",
+        "优选",
+        "1",
+        "本地执行 · 未调用模型 · sdresearch 0.9.245 · 宿主直连",
+        "预算",
+        "Token",
+        "—",
+        "扩展",
+        "1 / 1"
+      ],
+      "images": [
+        {
+          "src": "/extension-assets/_agent/WyIiLCJ3ZWJfMWEyOWI3NjY4NTFfNjM5ZWNiMTYwZWQzIiwiIl0/oRPAlntLLc1pFWQN7ebatIeGKf5OO-qi18SulS6Qous/evolve-chart.svg",
+          "alt": "最佳分数曲线"
+        },
+        {
+          "src": "/extension-assets/_agent/WyIiLCJ3ZWJfMWEyOWI3NjY4NTFfNjM5ZWNiMTYwZWQzIiwiIl0/8qJPPy6yY9ShTO6lpr4S9ZA5NGMUEFJz2sSImO4Ed28/evolve-tree.svg",
+          "alt": "搜索树"
+        }
+      ],
+      "buttons": [
+        {
+          "value": "搜索回放",
+          "id": "ed_replay",
+          "openPanel": "reader"
+        },
+        {
+          "value": "成果溯源",
+          "id": "ed_trace",
+          "openPanel": null
+        },
+        {
+          "value": "开启任务记忆",
+          "id": "ed_memory",
+          "openPanel": null
+        },
+        {
+          "value": "v1 · PUCT",
+          "id": "ed_history_5645bba29ac5433e98c9b2b198e418f7",
+          "openPanel": "reader"
+        }
+      ],
+      "has_page_evolve": false
+    },
+    "conversation.panel.right|reader": {
+      "component": "Panel",
+      "title": "SD 阅读器",
+      "texts": [
+        "当前会话",
+        "1 个分支 · 0 条证据 · 1 版成果",
+        "在「科研笔记 → 成果」中选择版本，或点击聊天里的「用 SD 预览」。"
+      ],
+      "images": [],
+      "buttons": [
+        {
+          "value": "查看会话图谱",
+          "id": "memory",
+          "openPanel": "reader"
+        },
+        {
+          "value": "打开本地文件",
+          "id": "open_local",
+          "openPanel": "reader"
+        }
+      ],
+      "has_page_evolve": false
+    }
+  }
+}

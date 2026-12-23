@@ -1,0 +1,19 @@
+pending tabs [ '任务', 'Evolve' ]
+pending above/host 1
+pending positions compose 363 card 367
+errors1 []
+done tabs [ '任务', 'Evolve' ]
+done labels [
+  [ '最佳分数', true ],
+  [ '有效候选', true ],
+  [ '代数', true ],
+  [ '算法', true ],
+  [ 'Token', true ],
+  [ '最佳分数曲线', true ],
+  [ '搜索树', true ],
+  [ '预算', true ]
+]
+errors2 []
+exit card remains 1
+exit tabs [ '任务', 'Evolve' ]
+errors3 []

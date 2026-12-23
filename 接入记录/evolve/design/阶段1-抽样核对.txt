@@ -1,0 +1,25 @@
+OK: 173 items in 12 groups
+  A 设计会话与 /evolve-design 命令: 11
+  B 提案、预检与区分度探针: 17
+  C 评分卡、归一化与结果: 9
+  D 评分域（custom_script / test_gate / dataset_metric / llm_judge / npu_job）: 20
+  E 搜索引擎与事件: 24
+  F 预算、中断、完成与依赖: 10
+  G 边车 HTTP 服务与事件流: 10
+  H 控制面编排、持久化与恢复: 19
+  I 桌面与网页界面（面板、图表、Diff、回放）: 22
+  J 对话轨迹视图与导出: 10
+  K 单轮用量与设置用量对账: 10
+  L 安装版 Evolve 运行时门槛、初始化与修复: 11
+无直接单测: ['A10']
+随机抽 5 项回原版核对：
+  E16 services/evolve/src/sciencediscovery_evolve/openevolve_engine.py:692 | def finish(self, status: str, *, test_score: Optional[float] = None) -> None:
+      test: services/evolve/tests/test_openevolve_engine.py :: test_finish_carries_why_the_run_stopped_early
+  H15 packages/memory/src/memory-graph.ts:1573 | export class MemoryGraphSink {
+      test: services/api/src/evolution/graph-mirror.test.ts :: a graph that refuses the write never reaches the run
+  B11 services/evolve/src/sciencediscovery_evolve/probe.py:955 | def _refuse_input_mutation(
+      test: services/evolve/tests/test_probe.py :: test_a_scoring_that_pays_a_candidate_for_damaging_its_input_is_refused
+  E18 services/evolve/src/sciencediscovery_evolve/stub_engine.py:77 | class StubEngine:
+      test: services/evolve/tests/test_stub_engine.py :: test_the_sequence_is_the_documented_shape
+  J9 apps/desktop/src/app/trajectory-export.ts:51 | export interface TrajectoryExportOptions extends TrajectoryExportTargets {
+      test: apps/desktop/tests/trajectory-export.test.ts :: streams the response into the destination the shell issued
