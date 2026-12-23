@@ -22,3 +22,5 @@
 - B2 缓存 TTL：宿主无字段/UI，记 R1。
 - B3/E2E-PROXY-01：宿主只有环境变量级代理与 `free_search_proxy_url`；代理 CRUD、连通性测试、Web 与 MCP 独立策略需宿主开放接口，记 R2。
 - 其余搜索能力由宿主提供并验证；插件侧缺口（宿主工具名放行与提示词替换）c1 已补齐。
+
+- **R3 设置校验与付费源范围**：0.9.245 真机 `config.set` 对未知键返回 `ok=true`（不更新字段），与 SD 设置 API 拒绝未知键/400 不等价；SD 付费源优先多供应商（含 Tavily/Exa/Brave/DeepSeek 等）与宿主 4 个付费 provider/插件不放行 `paid_search` 存在范围差异，需产品/宿主确认。

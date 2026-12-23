@@ -2,10 +2,9 @@
   "upstream_commit": "3847d728a",
   "plugin_baseline": "bc1e375 (0.9.244)",
   "counts": {
-    "等价": 10,
-    "不适用": 6,
-    "依赖宿主": 2,
-    "一致": 5
+    "不适用": 12,
+    "等价": 4,
+    "依赖宿主": 7
   },
   "items": [
     {
@@ -14,9 +13,9 @@
       "description": "产品 web_search/web_fetch 工具注册与工作区接入",
       "source": "packages/data-source/src/web/workspace-tools.ts:export function createWebWorkspaceTools",
       "upstream_test": "packages/data-source/src/broker.test.ts::",
-      "judgment": "等价",
+      "judgment": "不适用",
       "plugin_location": "package/plugins/research/extension.py:64",
-      "note": "方案确定直接使用宿主联网搜索；插件在 ALLOWED 放行宿主搜索/抓取工具，在 prompt_sd 中要求先检索再抓取",
+      "note": "原版为 SD 自研产品 web_search/web_fetch 工具注册与工作区接入；插件不移植该工具实现，直接使用宿主 free_search/fetch_webpage（工具名、schema、输出文本均不同）；插件仅负责 ALLOWED 放行与提示词适配，不主张与 SD 工具契约等价",
       "host_need": ""
     },
     {
@@ -27,7 +26,7 @@
       "upstream_test": "packages/schema/src/evolve-budget.test.ts::",
       "judgment": "不适用",
       "plugin_location": "",
-      "note": "插件环境不实现 SD 的 FreeSearchEngine 类型与并发集合；宿主有自己的免费引擎开关（FREE_SEARCH_DDG_ENABLED/BING）",
+      "note": "插件不移植 SD 的 FreeSearchEngine 类型、并发集合与兜底集合；宿主自带免费引擎开关与自身顺序",
       "host_need": ""
     },
     {
@@ -47,9 +46,9 @@
       "description": "DuckDuckGo 搜索及 Jina 中转",
       "source": "packages/data-source/src/web/native/free-engines.ts:duckduckgo_jina_search_template",
       "upstream_test": "packages/data-source/src/web/native/providers.test.ts::",
-      "judgment": "等价",
+      "judgment": "不适用",
       "plugin_location": "package/plugins/research/extension.py:64",
-      "note": "宿主 free_search/ fetch_webpage 提供 DuckDuckGo 及 Jina 读取能力；插件只透传工具名",
+      "note": "SD 自研 DuckDuckGo/Jina 中转实现未移植；宿主 free_search 虽含 DuckDuckGo/Jina 路径，但顺序、超时与结果格式不同；本轮仅验证宿主真实检索可用，不主张实现等价",
       "host_need": ""
     },
     {
@@ -60,7 +59,7 @@
       "upstream_test": "packages/data-source/src/web/native/providers.test.ts::",
       "judgment": "等价",
       "plugin_location": "package/plugins/research/prompt_sd.py:58",
-      "note": "宿主免费搜索支持 Bing 开关（FREE_SEARCH_BING_ENABLED）",
+      "note": "原版免费引擎失败后兜底 Bing；宿主 run_free_search_structured 在 DuckDuckGo/Jina 失败后尝试 Bing，search_fallback_check.json 已验证兜底结果；仅兜底顺序/并发模型不同，用户得到 Bing 检索结果",
       "host_need": ""
     },
     {
@@ -69,9 +68,9 @@
       "description": "免费引擎并发竞速：先成功者胜出并取消另一路",
       "source": "packages/data-source/src/web/broker.ts:Promise.race(pending.values())",
       "upstream_test": "packages/data-source/src/broker.test.ts::",
-      "judgment": "等价",
+      "judgment": "不适用",
       "plugin_location": "package/plugins/research/extension.py:64",
-      "note": "宿主内部按自身顺序尝试免费引擎，用户得到检索结果；插件不复制并发竞速实现",
+      "note": "原版并发竞速、先成功者胜出并取消另一路；宿主 free_search 顺序尝试、无并发竞速/取消语义；不移植也不主张等价",
       "host_need": ""
     },
     {
@@ -91,9 +90,9 @@
       "description": "付费搜索供应商（Perplexity/Bocha/Serper/Jina/DeepSeek）",
       "source": "packages/schema/src/web.ts:PaidSearchProvider",
       "upstream_test": "packages/data-source/src/web/native/providers.test.ts::",
-      "judgment": "等价",
+      "judgment": "依赖宿主",
       "plugin_location": "package/plugins/research/extension.py:64",
-      "note": "宿主有 paid_search 与 Perplexity/Bocha/Serper/Jina 密钥配置；插件按科研提示词不主动放行 paid_search，由宿主设置页管理",
+      "note": "范围差异：原版付费源优先（Tavily/Exa/Brave/DeepSeek 等多供应商）；宿主有 paid_search 与 Perplexity/Bocha/Serper/Jina 密钥字段，但插件科研提示词明确不放行 paid_search，且供应商集合不同；需产品/宿主确认付费源范围与开放策略",
       "host_need": ""
     },
     {
@@ -113,9 +112,9 @@
       "description": "URL 公网校验与 SSRF 防护",
       "source": "packages/data-source/src/web/native/url-guard.ts:export async function assertPublicUrl",
       "upstream_test": "packages/data-source/src/web/native/provider-contract.test.ts::",
-      "judgment": "等价",
+      "judgment": "依赖宿主",
       "plugin_location": "package/plugins/research/extension.py:64",
-      "note": "宿主 fetch_webpage 含公网 URL 校验（unsafe_public_https_url_reason）与权限上下文；插件不绕过宿主安全检查",
+      "note": "SD assertPublicUrl/url-guard 自研防护未移植；宿主 fetch_webpage 有 unsafe_public_https_url_reason 与权限上下文，但未逐条核对与 SD SSRF 规则等价，free_search 结果链接也未逐条校验；安全边界依赖宿主策略",
       "host_need": ""
     },
     {
@@ -126,7 +125,7 @@
       "upstream_test": "packages/data-source/src/web/native/provider-contract.test.ts::",
       "judgment": "等价",
       "plugin_location": "package/plugins/research/extension.py:64",
-      "note": "宿主 fetch_webpage/free_search 自带网页正文提取与结果渲染；插件只使用 host 返回",
+      "note": "原版页面抓取并提取正文；宿主 fetch_webpage 提供页面抓取/正文提取，真机抓取 python.org 成功并返回页面标题/正文；SD 多 provider 抓取实现不同，仅验证宿主基本抓取结果，不主张源码级等价",
       "host_need": ""
     },
     {
@@ -135,9 +134,9 @@
       "description": "设置页免费引擎开关与隐私说明",
       "source": "apps/desktop/src/views/settings/WebSearchSettings.tsx:settings.freeSearchEngines",
       "upstream_test": "services/api/src/web-settings-api.test.ts::",
-      "judgment": "等价",
+      "judgment": "依赖宿主",
       "plugin_location": "package/plugins/research/prompt_sd.py:58",
-      "note": "宿主设置页提供免费搜索开关（设置→智能体→联网搜索），config.get/set 持久化；插件不重复做设置页",
+      "note": "宿主设置页提供 DuckDuckGo/Bing 免费开关与 Jina/博查/Perplexity/Serper key 字段；无 SD Keenable 开关、隐私说明和缓存时间项；插件不重复做设置页",
       "host_need": ""
     },
     {
@@ -168,9 +167,9 @@
       "description": "Web 配置适配器：字段、读取、补丁与校验",
       "source": "services/api/src/configuration/web-adapter.ts:export function webConfigurationFields",
       "upstream_test": "services/api/src/configuration/web-adapter.integration.test.ts::",
-      "judgment": "等价",
+      "judgment": "依赖宿主",
       "plugin_location": "package/plugins/research/extension.py:64",
-      "note": "宿主 config.get/config.set 管理搜索开关与密钥字段（JINA/BOCHA/SERPER/PERPLEXITY），见 config_set_handlers.py:372-375,384-386",
+      "note": "宿主 config.get/config.set 管理搜索开关与部分密钥字段，但字段集、校验与 SD web-adapter 不等价；插件不新增设置接口",
       "host_need": ""
     },
     {
@@ -179,9 +178,9 @@
       "description": "设置 API 校验：未知引擎/字段返回 400",
       "source": "services/api/src/web-settings-api.test.ts:unknown free search engine",
       "upstream_test": "services/api/src/web-settings-api.test.ts::",
-      "judgment": "等价",
+      "judgment": "依赖宿主",
       "plugin_location": "package/plugins/research/extension.py:64",
-      "note": "宿主配置面板校验未知键/值；插件不新增设置接口",
+      "note": "真机验证 config.set 对未知键 free_search_unknown_field_xyz 返回 ok=true（不更新字段），与 SD 设置 API 拒绝未知键/400 不等价；需宿主补校验/错误语义",
       "host_need": ""
     },
     {
@@ -201,9 +200,9 @@
       "description": "提示词改用产品 web_search/web_fetch 并忽略宿主推荐",
       "source": "services/api/src/agent-run/jiuwenswarm-agent.ts:ScienceDiscovery's `web_search` and `web_fetch` tools",
       "upstream_test": "services/api/src/agent-run/jiuwenswarm-agent.test.ts::",
-      "judgment": "一致",
+      "judgment": "等价",
       "plugin_location": "package/plugins/research/prompt_sd.py:58",
-      "note": "原版替换提示词为自家工具名；插件改为按宿主实际工具名（free_search/fetch_webpage/web_search/web_fetch）替换工作区网页提示",
+      "note": "原版替换提示词为产品工具名并忽略宿主推荐；插件按宿主实际工具名（free_search/fetch_webpage 及旧名）替换工作区网页提示并声明无工具边界；用户结果均为模型使用当前可用工具并遵守先检索再抓取；实现方式不同（不隐藏宿主工具，C1 不适用），不主张源码等价",
       "host_need": "",
       "judgment_before": "可直接补齐"
     },
@@ -224,9 +223,9 @@
       "description": "产品工具名与宿主工具名映射表",
       "source": "services/api/src/agent-run/jiuwenswarm-agent.ts:export const JIUWENSWARM_WEB_TOOLS",
       "upstream_test": "services/api/src/agent-run/jiuwenswarm-agent.test.ts::",
-      "judgment": "一致",
+      "judgment": "等价",
       "plugin_location": "package/plugins/research/extension.py:64",
-      "note": "插件 ALLOWED 原缺少宿主实际工具名 free_search/mcp_free_search/mcp_fetch_webpage；已补齐并保持 paid_search 拒绝",
+      "note": "原版维护产品工具名与宿主工具名映射；插件 ALLOWED 补齐宿主实际工具名并保留旧名兼容、拒绝 paid_search；映射形态不同但目的相同（模型可调用可用网页工具），不主张原版映射表一致",
       "host_need": "",
       "judgment_before": "可直接补齐"
     },
@@ -236,9 +235,9 @@
       "description": "原版搜索引擎适配测试",
       "source": "packages/data-source/src/web/native/providers.test.ts:test(",
       "upstream_test": "packages/data-source/src/web/native/providers.test.ts::",
-      "judgment": "一致",
+      "judgment": "不适用",
       "plugin_location": "tests/test_web_search_host.py",
-      "note": "新增插件测试覆盖 host 工具名放行、付费搜索拒绝、提示词按实际工具名替换与无工具声明",
+      "note": "原版测试针对 SD 自研搜索引擎适配；插件未移植、未运行原版测试；tests/test_web_search_host.py 仅验证插件放行/提示词契约，宿主搜索行为由外部脚本与真机验证",
       "host_need": "",
       "judgment_before": "可直接补齐"
     },
@@ -248,9 +247,9 @@
       "description": "原版供应商契约测试",
       "source": "packages/data-source/src/web/native/provider-contract.test.ts:test(",
       "upstream_test": "packages/data-source/src/web/native/provider-contract.test.ts::",
-      "judgment": "一致",
+      "judgment": "不适用",
       "plugin_location": "tests/test_web_search_host.py",
-      "note": "同上，新增测试覆盖搜索/抓取工具组合与不可用分支",
+      "note": "原版供应商契约测试针对 SD broker；插件未移植 SD 搜索实现，未运行原版测试；宿主搜索契约通过 search_fallback_check/proxy_host_check 与真机验证",
       "host_need": "",
       "judgment_before": "可直接补齐"
     },
@@ -260,12 +259,13 @@
       "description": "原版设置 API 测试",
       "source": "services/api/src/web-settings-api.test.ts:test(",
       "upstream_test": "services/api/src/web-settings-api.test.ts::",
-      "judgment": "一致",
+      "judgment": "不适用",
       "plugin_location": "tests/test_web_search_host.py",
-      "note": "新增测试覆盖 permitted 与提示词分支；宿主设置 API 真机证据单列",
+      "note": "原版设置 API 测试针对 SD web-settings API；插件设置接口复用宿主，未运行原版测试；宿主设置行为由 web_config_real 与源码核对",
       "host_need": "",
       "judgment_before": "可直接补齐"
     }
   ],
-  "after_implementation": true
+  "after_implementation": true,
+  "corrected_after_audit": "原 parity 将 SD 自研搜索实现与宿主能力混为“等价/一致”（如并发竞速、付费源、设置校验、原版测试）。审计后：SD 自研实现不移植项标不适用，宿主缺失/不等价项标依赖宿主；仅保留经实际验证有相同用户结果的 Bing 兜底、抓取正文、提示词/工具映射等少量等价项。E2E-WEB-01 验证宿主搜索/抓取核心能力，不代表 SD 自研搜索引擎/缓存/付费源实现等价。"
 }

@@ -8,14 +8,14 @@
   "branch": "feat/web-search-parity",
   "commit": "a7989c1（代码 9e30c5b）",
   "package_sha256": "e91288aef568d3d6c22fb18478fd0724c8cce6aa3073cf228ac3e57d379ba9c0",
-  "summary": "按接入流程完成联网搜索阶段 1–9：原版清单 23 项、对照 23 项（等价 10 / 不适用 6 / 依赖宿主 2 / 可直接补齐 5）；方案确定直接使用 WorkSwarm 原生搜索/抓取能力，修复插件 ALLOWED 缺少宿主实际工具名 free_search/mcp_free_search/mcp_fetch_webpage 与提示词按实际工具名替换（c1），新增 5 项单测全过、全量 518 项仅基线 test_numeric 1 错误；真机验证宿主免费引擎开关/代理字段持久化、真实模型调用 free_search+fetch_webpage 成功、全部关闭时明确提示无可用搜索 API，以及 NO_PROXY 绕过；缓存 TTL 与三类代理 CRUD/MCP 独立代理策略记依赖宿主 R1/R2。",
+  "summary": "按接入流程完成联网搜索阶段 1–9：原版清单 23 项、对照 23 项（审计后 等价 4 / 不适用 12 / 依赖宿主 7）；方案确定直接使用 WorkSwarm 原生搜索/抓取能力，修复插件 ALLOWED 缺少宿主实际工具名 free_search/mcp_free_search/mcp_fetch_webpage 与提示词按实际工具名替换（c1），新增 5 项单测全过、全量 518 项仅基线 test_numeric 1 错误；真机验证宿主免费引擎开关/代理字段持久化、真实模型调用 free_search+fetch_webpage 成功、全部关闭时明确提示无可用搜索 API，以及 NO_PROXY 绕过；缓存 TTL 与三类代理 CRUD/MCP 独立代理策略记依赖宿主 R1/R2。",
   "install": "通过网关 extensions.v2.install 在隔离宿主安装 ScienceDiscovery-0.9.245.zip；extensions.v2.query 确认两个成员均为 0.9.245 success。",
   "cases": [
     {
       "id": "E2E-WEB-01",
       "name": "联网搜索全配置与生效",
       "result": "通过",
-      "evidence": "web_config_real.json：free_search_ddg_enabled 持久化 true→false 并恢复；web_real_chat.json：开启 DDG/Bing 后真实模型调用 free_search+fetch_webpage（enabled_denied=[]），抓取 python.org 返回 HTTP 200/页面标题并给出来源链接；全部关闭后模型 tool_search 无搜索工具，明确说明 DuckDuckGo/Bing 未启用、无可用网页搜索 API；search_fallback_check.json：宿主 run_free_search_structured 在 DDG/Jina 失败时回退 Bing、全部失败时抛出含各引擎原因的 RuntimeError、全部关闭报 all free search engines are disabled；Key 脱敏由宿主设置页对 *_key 使用 type=password 与 configured/not configured 展示（main-X0vdFwBe.js 源码）并核对 config 字段"
+      "evidence": "web_config_real.json：free_search_ddg_enabled 持久化 true→false 并恢复；web_real_chat.json：开启 DDG/Bing 后真实模型调用 free_search+fetch_webpage（enabled_denied=[]），抓取 python.org 返回 HTTP 200/页面标题并给出来源链接；全部关闭后模型 tool_search 无搜索工具，明确说明 DuckDuckGo/Bing 未启用、无可用网页搜索 API；search_fallback_check.json：宿主 run_free_search_structured 在 DDG/Jina 失败时回退 Bing、全部失败时抛出含各引擎原因的 RuntimeError、全部关闭报 all free search engines are disabled；Key 脱敏由宿主设置页对 *_key 使用 type=password 与 configured/not configured 展示（main-X0vdFwBe.js 源码）并核对 config 字段（仅验证宿主搜索/抓取能力与插件适配，不等价于 SD 自研搜索引擎/付费源/缓存实现；差异项见 parity）"
     },
     {
       "id": "E2E-PROXY-01",
@@ -105,11 +105,12 @@
   ],
   "appendix": [
     "阶段 1 清单：接入记录/web-search/design/web_search_features.{md,json}（23 项）",
-    "阶段 2 对照：接入记录/web-search/design/web_search_parity.{md,json}（等价 10/不适用 6/依赖宿主 2/可直接补齐 5）",
+    "阶段 2 对照（对齐审计后）：接入记录/web-search/design/web_search_parity.{md,json}（等价 4 / 不适用 12 / 依赖宿主 7；原将 SD 自研搜索实现与宿主能力混为等价/一致已纠正）",
     "阶段 3/4：D1_分类定路与开发顺序.md、D2_开发方案.md、D3_依赖WorkSwarm.md（R1 缓存 TTL、R2 代理）",
     "提交：9e30c5b c1 工具放行与提示词；52149f1 文档；a7989c1 版本 0.9.245",
     "全量测试：518 项，唯一失败 test_workspace.Workspace.test_numeric（环境基线）",
-    "真机证据：reports/真机证据-20261222/web_config_real.json、web_real_chat.json、proxy_host_check.json"
+    "真机证据：reports/真机证据-20261222/web_config_real.json、web_real_chat.json、proxy_host_check.json",
+    "对齐审计说明：方案明确直接使用 WorkSwarm 搜索/抓取能力，不移植 SD 自研搜索引擎/缓存/付费源/URL 防护实现；E2E-WEB-01 通过仅证明宿主 free_search/fetch_webpage 核心能力、开关持久化、Key 脱敏、全部关闭提示与失败回退；不代表 SD 搜索引擎/付费源/并发竞速/设置校验等价。插件 tests/test_web_search_host.py 为插件自测，未运行 SD 原版测试；宿主搜索行为由外部脚本与真机验证。"
   ],
   "screenshot_note": "验证截图已生成并保存到 接入记录/<特性>/验收截图/20261222-真机验证/；HTML 报告已内嵌图片，可单独打开。界面会话/设置截图来自隔离宿主真实 WebUI（Chromium），阅读器/回放截图来自打包 ZIP 内置页面离线 Chromium 检查。",
   "screenshots": [
