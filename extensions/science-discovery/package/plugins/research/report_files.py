@@ -203,6 +203,23 @@ async def declare(host, ops, turn, args):
         from .report_refs import cited
         if {x["label"] for x in cited(state, version)} != {i["alias"] for i in version["inputs"]}:
             return dict(error="citation_not_resolved")
+    # SD ScientificArtifactVersion compatibility metadata. The plugin stores
+    # immutable snapshots in the session state rather than a host CAS catalog,
+    # so these fields are derived from the frozen inputs actually attached to
+    # this declaration. Execution snapshots are still host-blocked; the
+    # declaration-time input list is the authoritative plugin-side lineage.
+    input_ids = []
+    for item in list(version.get("inputs") or []) + (
+            [version["reviewed"]] if isinstance(version.get("reviewed"), dict) else []):
+        if isinstance(item, dict) and type(item.get("id")) is int:
+            ref = "version-" + str(item["id"])
+            if ref not in input_ids:
+                input_ids.append(ref)
+    version["inputArtifactVersionIds"] = input_ids
+    version["sourcePath"] = path
+    version["mediaType"] = version.get("source_mime") or "text/markdown"
+    if args.get("base_version_id"):
+        version["baseVersionId"] = args["base_version_id"]
     from .report_refs import reader
     view = reader(state, version) or {}
     known = {ref.get("label") for ref in view.get("references", [])

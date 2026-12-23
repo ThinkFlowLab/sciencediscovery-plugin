@@ -158,3 +158,7 @@ class SDVersionProvenanceContract(unittest.TestCase):
         self.assertEqual([i["alias"] for i in v["inputs"]], ["sourcefile1"])
         self.assertEqual(v["origin_meta"], {
             "declaredPath": "reports/report.md", "baseVersionId": "version-2"})
+        self.assertEqual(v["inputArtifactVersionIds"], ["version-1"])
+        self.assertEqual(v["sourcePath"], "reports/report.md")
+        self.assertEqual(v["mediaType"], "text/markdown")
+        self.assertEqual(v["baseVersionId"], "version-2")
