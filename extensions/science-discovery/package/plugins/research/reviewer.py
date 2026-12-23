@@ -387,6 +387,30 @@ def parse(content, level):
     }
 
 
+def artifact_fields(v):
+    """SD ArtifactReviewRun-compatible identity fields for a plugin version."""
+    key = _artifact_key(v)
+    identity = "artifact-" + lab.digest(json.dumps(key, ensure_ascii=False, default=str))[:16]
+    return {
+        "artifactId": identity,
+        "artifactVersionId": "version-" + str(v.get("id")),
+        "artifactContentHash": v.get("sha"),
+        "artifactLogicalName": v.get("file") or "report.md",
+    }
+
+
+def check_names(format_checks):
+    raw = (format_checks or {}).get("checks") or []
+    names = []
+    if "snapshot" in raw:
+        names.append("structure")
+    if any(item in raw for item in ("evidence_links", "citation", "citation_identity")):
+        names.append("citation")
+    if "computation" in raw:
+        names.append("computation")
+    return names
+
+
 def start_job(state, v, level, model_name):
     if level not in LEVELS:
         raise ReviewError("不支持的审查方式。")
@@ -399,15 +423,17 @@ def start_job(state, v, level, model_name):
         "model": model_name,
         "startedAt": time.time(),
         "formatChecks": precheck(state, v),
+        **artifact_fields(v),
     }
 
 
 def failed_job(v, level, message, model_name=""):
     now = time.time()
+    fields = artifact_fields(v) if isinstance(v, dict) and v.get("id") is not None else {}
     return {
         "id": uuid.uuid4().hex,
-        "versionId": v.get("id"),
-        "sha": v.get("sha"),
+        "versionId": v.get("id") if isinstance(v, dict) else None,
+        "sha": v.get("sha") if isinstance(v, dict) else None,
         "level": level,
         "status": "failed",
         "model": model_name,
@@ -415,11 +441,15 @@ def failed_job(v, level, message, model_name=""):
         "finishedAt": now,
         "elapsed": 0,
         "error": message,
+        **fields,
     }
 
 
 def cancelled_result(job, message):
     now = time.time()
+    fields = {k: job[k] for k in ("artifactId", "artifactVersionId",
+                                  "artifactContentHash", "artifactLogicalName")
+              if job.get(k) is not None}
     return {
         "id": job["id"],
         "versionId": job["versionId"],
@@ -431,13 +461,18 @@ def cancelled_result(job, message):
         "finishedAt": now,
         "elapsed": round(max(0, now - job.get("startedAt", now)), 3),
         "formatChecks": job.get("formatChecks"),
+        "checks": check_names(job.get("formatChecks")),
         "error": message,
         "notChecked": ["外部事实核验", "数值复算", "未提供证据之外的资料"],
+        **fields,
     }
 
 
 def failed_result(job, message):
     now = time.time()
+    fields = {k: job[k] for k in ("artifactId", "artifactVersionId",
+                                  "artifactContentHash", "artifactLogicalName")
+              if job.get(k) is not None}
     return {
         "id": job["id"],
         "versionId": job["versionId"],
@@ -449,7 +484,9 @@ def failed_result(job, message):
         "finishedAt": now,
         "elapsed": round(max(0, now - job.get("startedAt", now)), 3),
         "formatChecks": job.get("formatChecks"),
+        "checks": check_names(job.get("formatChecks")),
         "error": message,
+        **fields,
     }
 
 
@@ -484,6 +521,7 @@ async def run_model(state, v, level, model_name, job=None):
         raise ReviewError("Reviewer 返回格式无法解析，请重试。")
     parsed = parse(content, level)
     finished = time.time()
+    format_checks = checks if checks is not None else precheck(state, v)
     return {
         "id": job["id"] if isinstance(job, dict) else uuid.uuid4().hex,
         "versionId": v["id"],
@@ -494,8 +532,10 @@ async def run_model(state, v, level, model_name, job=None):
         "startedAt": started,
         "finishedAt": finished,
         "elapsed": round(max(0, finished - started), 3),
-        "formatChecks": checks if checks is not None else precheck(state, v),
+        "formatChecks": format_checks,
+        "checks": check_names(format_checks),
         "notChecked": parsed["notChecked"],
+        **artifact_fields(v),
         **{k: parsed[k] for k in ("decision", "summary", "findings")},
     }
 

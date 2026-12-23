@@ -131,6 +131,8 @@ def _new_task(origin, level, source_run, now, due_at, targets):
         updatedAt=now,
         dueAt=due_at,
         versions=targets,
+        checkpointMessageId=uuid.uuid4().hex,
+        feedbackPolicy="record",
         reviewIds=[],
     )
 

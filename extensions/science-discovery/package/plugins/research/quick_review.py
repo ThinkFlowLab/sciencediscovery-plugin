@@ -86,8 +86,13 @@ def check(task, filename, body, resolved):
     if definitions - citations:
         findings.append("有参考文献条目但正文没有引用标记。")
     scholarly = scholarly_citations(plain)
-    if re.search(r"\d+(?:\.\d+)?\s*(?:%|％)", plain) and not aliases & resolved:
+    percent = re.search(r"\d+(?:\.\d+)?\s*(?:%|％)", plain)
+    numeric = percent or re.search(
+        r"(?<![A-Za-z0-9_])[pP]\s*(?:<=|>=|<|>|=)\s*0?\.\d+", plain)
+    if percent and not aliases & resolved:
         findings.append("百分比未关联可追溯的证据，请核对数据来源。")
+    elif numeric and not aliases & resolved:
+        findings.append("有数值主张未关联可追溯的证据或成果快照。")
     checks = ["snapshot"]
     if aliases:
         checks.append("evidence_links")
@@ -95,6 +100,8 @@ def check(task, filename, body, resolved):
         checks.append("citation")
     if scholarly:
         checks.append("citation_identity")
+    if numeric:
+        checks.append("computation")
     decision = "REVISE_AND_RETRY" if findings else "ACCEPT_AND_PROCEED" if len(checks) > 1 else "SKIPPED"
     finished = time.time()
     review = dict(id=uuid.uuid4().hex, taskId=task["id"], toolCallId=task["toolCallId"],

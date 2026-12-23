@@ -124,3 +124,22 @@ class SDQuickEvidenceContract(unittest.TestCase):
         self.assertEqual(r["findings"], [])
         self.assertIn("citation", r["checks"])
         self.assertIn("claim_support", r["notChecked"])
+
+    def test_quick_computation_check_and_runtime_result_fields(self):
+        text = "响应率提升 10% [evidence1]。"
+        task = dict(id="c"*32, toolCallId="c", artifactVersionId="version-1",
+                    artifactContentHash=lab.digest(text), sourceRunId="r",
+                    reviewLevel="quick")
+        r = quick_review.check(task, "report.md", text, {"evidence1"})["review"]
+        self.assertIn("computation", r["checks"])
+        self.assertEqual(r["findings"], [])
+        v = version(1)
+        job = reviewer.start_job({}, v, "deep", "local")
+        self.assertEqual(job["artifactVersionId"], "version-1")
+        self.assertEqual(job["artifactContentHash"], v["sha"])
+        self.assertEqual(job["artifactLogicalName"], "report.md")
+        self.assertTrue(job["artifactId"].startswith("artifact-"))
+        state = {"versions": [v]}
+        task = review_queue.admit_manual(state, level="quick", now=1.0)
+        self.assertTrue(task["checkpointMessageId"])
+        self.assertEqual(task["feedbackPolicy"], "record")

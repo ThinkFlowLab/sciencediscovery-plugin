@@ -1274,12 +1274,17 @@ def view(slot, state, image_url=None, files=None, preview=None):
         export = action("导出研究包", "export_sd", openPanel="reader")
         enabled = state.get("automaticReviewEnabled") is True
         auto_level = state.get("automaticReviewLevel") or "quick"
+        active_reviews = any(
+            isinstance(task, dict) and task.get("status") in ("queued", "running")
+            for task in (state.get("review_tasks") or [])
+        )
         control = row(action("关闭自动审查" if enabled else "开启自动审查",
                              "quick_disable" if enabled else "quick_enable", type="text"),
                       *([menu("automatic_level", "自动审查级别",
                               [("quick", "快速（60 秒静默）"), ("deep", "深度（120 秒静默，冷却 5 分钟）")],
                               text("快速" if auto_level == "quick" else "深度", strong=True))]
                         if enabled else []),
+                      *([action("取消审查队列", "reviewer_cancel", type="text")] if active_reviews else []),
                       muted("本会话 · 登记报告后按静默窗口自动审查 · 手动任务优先"), wrap=True)
         if not versions:
             return panel(
@@ -5177,6 +5182,26 @@ class Research:
                         and any(key == "audit_" + str(v["id"]) and v.get("quick_task")
                                 for v in declared_versions(state, target.instance_key))):
                     await self.render_targets(ops, [(AFTER, target.instance_key)])
+                return receipt
+            if key == "reviewer_cancel":
+                target = event.event_input.target
+                if (sid and target.slot_id == PANEL
+                        and target.instance_key in ("", "notebook")
+                        and target.session_id == sid[1]):
+                    snap = await recovery.get(ops, STATE)
+                    fresh = unpack(snap)
+                    count = review_queue.cancel(fresh, now=time.time())
+                    if count:
+                        try:
+                            await recovery.put(ops, STATE, fresh, expected_version=snap.version)
+                        except RuntimeError:
+                            pass
+                    for job_id, owner in list(self.reviewer_jobs.items()):
+                        if owner and owner[0] == sid:
+                            stop = self.reviewer_stops.get(job_id)
+                            if stop is not None:
+                                stop.set()
+                    await self.render_targets(ops, [(PANEL, "notebook")])
                 return receipt
             if key.startswith("reviewer_stop_"):
                 target = event.event_input.target
