@@ -111,3 +111,50 @@ class SDVersionProvenanceContract(unittest.TestCase):
         out = report_files.inherited(prev, "[sourcefile1] revised [sourcefile2]")
         self.assertIsNotNone(out)
         self.assertEqual([i["alias"] for i in out["inputs"]], ["sourcefile1"])
+
+    def test_redeclare_reports_unresolved_alias_and_records_origin_meta(self):
+        import asyncio, os
+        from copy import deepcopy
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+        from package.plugins.research import extension, lab, recovery
+        state = extension.unpack(SimpleNamespace(exists=False))
+        state.update(mode="report", versions=[], seq=2)
+        state["versions"].append(dict(
+            id=1, branch=0, stage="upload", file="uploads/data.txt", turn="u",
+            source_mime="text/plain", time="2026-12-20T00:00:00+00:00", text="source data",
+            sha=lab.digest("source data"), sources=[], citations=[]))
+        state["versions"].append(version(
+            2, "old [sourcefile1]", file="reports/report.md", stage="report",
+            file_claims=[dict(text="10%", aliases=["sourcefile1"])],
+            inputs=[dict(id=1, sha=lab.digest("source data"), sourcefile=True,
+                         alias="sourcefile1")], reference_schema=1))
+        turn = dict(request_id="req", user_query="rewrite report", trace=[])
+        sid = ("u1", "sess")
+        host = SimpleNamespace(sid=lambda ops: sid, inflight={sid: turn})
+        text = "new [sourcefile1] plus [sourcefile9]\n"
+        ops = SimpleNamespace(
+            session_context=SimpleNamespace(session_id="sess", metadata={"user_id": "u1"}),
+            tool=SimpleNamespace(check=AsyncMock(return_value=SimpleNamespace(decision="allow"))),
+            session=SimpleNamespace(read_file=AsyncMock(return_value={
+                "status": "ready", "file": {"content": text, "mimeType": "text/markdown"}})),
+        )
+        snap = SimpleNamespace(exists=True, version=1, value=deepcopy(state))
+        saved = {}
+        async def put(_ops, _ref, value, *, expected_version):
+            saved["value"] = deepcopy(value)
+            return SimpleNamespace(is_set=True)
+        async def run():
+            with patch.dict(os.environ, {"SD_DISABLE_RECOVERY": "1"}), \
+                    patch.object(recovery, "get", AsyncMock(return_value=snap)), \
+                    patch.object(recovery, "put", put):
+                return await report_files.declare(host, ops, turn, {
+                    "path": "reports/report.md", "artifact_id": "result-2",
+                    "base_version_id": "version-2"})
+        result = asyncio.run(run())
+        self.assertIn("sourcefile9", result.get("missing_aliases", []))
+        self.assertIn("instruction", result)
+        v = saved["value"]["versions"][-1]
+        self.assertEqual([i["alias"] for i in v["inputs"]], ["sourcefile1"])
+        self.assertEqual(v["origin_meta"], {
+            "declaredPath": "reports/report.md", "baseVersionId": "version-2"})

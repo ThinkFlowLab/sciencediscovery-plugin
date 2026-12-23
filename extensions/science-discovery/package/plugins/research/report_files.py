@@ -193,14 +193,31 @@ async def declare(host, ops, turn, args):
     if not save_text(state, path, text, reply["file"].get("mimeType"), key, list(turn.get("trace", ()))):
         return dict(error="未登记。请检查重复提交、敏感信息、空文件或超过 5 万字的正文。")
     version = state["versions"][-1]
-    version.update(origin="llm_declared", request_id=request, artifact_root=group or version["id"])
+    origin_meta = {"declaredPath": path}
+    if args.get("base_version_id"):
+        origin_meta["baseVersionId"] = args["base_version_id"]
+    version.update(origin="llm_declared", request_id=request,
+                   artifact_root=group or version["id"], origin_meta=origin_meta)
     if attached:
         version.update(attached)
         from .report_refs import cited
         if {x["label"] for x in cited(state, version)} != {i["alias"] for i in version["inputs"]}:
             return dict(error="citation_not_resolved")
+    from .report_refs import reader
+    view = reader(state, version) or {}
+    known = {ref.get("label") for ref in view.get("references", [])
+             if isinstance(ref, dict) and not ref.get("error")}
+    tokens = set(re.findall(r"\[((?:sourcefile|artifact|evidence)\d+)\]", text))
+    missing = sorted(tokens - known)
     await recovery.put(ops, STATE, state, expected_version=snap.version)
     turn.pop("file_claims", None)
     turn.setdefault("delivered", []).append(path)
-    return dict(artifact_id=expected[0] if latest else f"result-{version['id']}",
-                version_id=f"version-{version['id']}", path=path, sha256=digest, unchanged=False)
+    result = dict(artifact_id=expected[0] if latest else f"result-{version['id']}",
+                  version_id=f"version-{version['id']}", path=path, sha256=digest, unchanged=False)
+    if missing:
+        result["missing_aliases"] = missing
+        result["instruction"] = (
+            "报告正文包含未解析的引用别名 " + "、".join("[" + a + "]" for a in missing) +
+            "；请先 declare_claim 绑定这些别名，再重新调用 declare_artifact 声明成果。"
+        )
+    return result
