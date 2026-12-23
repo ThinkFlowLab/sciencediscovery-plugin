@@ -5,7 +5,7 @@
 <p class="meta">验收日期：2026-12-22　|　插件版本：0.9.245　|　宿主：WorkSwarm v0.2.11.beta1（独立隔离实例 ws://127.0.0.1:24000/ws；共享宿主未改动）　|　系统：Linux (WSL2)</p>
 <p class="meta">原版 SD：<code>3847d728a</code>　|　分支/提交：<code>feat/evolve-algorithm-parity</code> / <code>2d03951（代码 566d267 / 9d01d86 / 7b31140）</code>　|　包 SHA-256：<code>e0d81f3e4b7525b835b9722b8f75a38807b12fd58818341ce64e7a96d385345e</code></p>
 <h2>第 0 章 摘要</h2>
-<p>按接入流程完成 Evolve 算法插件阶段 1–9：原版清单 26 项、能力对照 26 项、D1–D3 方案与接口登记；实现统一算法接口与独立模块注册（c1）、任务选择与未知算法拒绝（c2）、面板已注册算法信息与参数提示（c3）。单元测试新增 11 项全过，全量 524 项仅环境基线 test_numeric 1 个错误；真机在隔离 WorkSwarm 0.2.11.beta1 完成面板信息/菜单、未知算法拒绝、OpenEvolve 小预算完整流程、失败卡重试、停止保留已计分候选、修改分支反馈与真实回放源码 Diff 验证。</p>
+<p>按接入流程完成 Evolve 算法插件阶段 1–9：原版清单 26 项、能力对照 26 项、D1–D3 方案与接口登记；实现统一算法接口与独立模块注册（c1）、任务选择与未知算法拒绝（c2）、面板已注册算法信息与参数提示（c3）。单元测试新增 11 项全过，全量 524 项仅环境基线 test_numeric 1 个错误；真机在隔离 WorkSwarm 0.2.11.beta1 完成面板信息/菜单、未知算法拒绝、OpenEvolve 小预算完整流程、失败卡重试、停止保留已计分候选、修改分支反馈与真实回放源码 Diff 验证。 对齐审计：本特性为广实新需求，原版算法默认/预算常量按源码核对；stub/原版读归一化/桌面 UI 视觉/原版测试项差异已在 parity 改判不适用/等价，测试为插件自测不冒充原版测试。</p>
 <p>检查点统计：通过 10；真机未验证 0；有缺陷 0；缺界面入口 0；等宿主接口 0（共 10 项）。</p>
 <h3>用例结论</h3><table><thead><tr><th>用例</th><th>名称</th><th>结论</th><th>证据 / 说明</th></tr></thead><tbody>
 <tr><td>PLG-EVOLVE-ALG-01</td><td>Evolve 算法插件</td><td>通过</td><td>单测 tests/test_evolve_algorithms.py 11 项；真机 evolve_algorithm_real.json：面板注册算法说明与 16,000/96,000/128,000 上限、算法菜单、未知算法拒绝且不启动、OpenEvolve 完整流程 job.method=open/winner=1</td></tr>
@@ -31,11 +31,12 @@
 <table><thead><tr><th>编号</th><th>功能/项</th><th>原因与类别</th><th>下一步</th></tr></thead><tbody>
 <tr><td colspan='4'>无</td></tr></tbody></table>
 <h2>第 4 章 附录</h2><ul><li>阶段 1 清单：接入记录/evolve-algorithm/design/evolve_algorithm_features.{md,json}（26 项）</li>
-<li>阶段 2 对照：接入记录/evolve-algorithm/design/evolve_algorithm_parity.{md,json}（可直接补齐 14 / 一致 6 / 不适用 5 / 等价 1）</li>
+<li>阶段 2 对照（对齐审计后）：接入记录/evolve-algorithm/design/evolve_algorithm_parity.{md,json}（等价 10 / 一致 7 / 不适用 9；原“可直接补齐 14”不再机械记为一致，差异项已说明）</li>
 <li>阶段 3/4：D1_分类定路与开发顺序.md、D2_开发方案.md、D3_依赖WorkSwarm.md（无新增宿主接口）</li>
 <li>提交：566d267 c1 注册表；9d01d86 c2 任务选择与拒绝；7b31140 c3 面板信息；40fb6d3 文档；2d03951 版本 0.9.245</li>
 <li>全量测试：524 项，唯一失败 test_workspace.Workspace.test_numeric（bwrap execvp 宿主 python 环境基线）</li>
 <li>真机证据：reports/真机证据-20261222/evolve_algorithm_real.json、evolve_second_real.json</li>
-<li>依赖宿主：无新增接口；沿用 WebUI 已允许组件与 conversation.panel.right/input.below 槽位</li></ul>
+<li>依赖宿主：无新增接口；沿用 WebUI 已允许组件与 conversation.panel.right/input.below 槽位</li>
+<li>对齐审计说明：本特性为广实 #2566 新需求；PUCT/OpenEvolve 默认、engine 类、method 与预算常量对照原版源码，插件测试为插件自测（未运行原版测试）；stub 引擎、原版读路径归一化、桌面 UI 视觉与原版测试项已改判不适用/等价并在 parity 中注明差异。</li></ul>
 <p>验证截图已生成并保存到 接入记录/&lt;特性&gt;/验收截图/20261222-真机验证/；HTML 报告已内嵌图片，可单独打开。界面会话/设置截图来自隔离宿主真实 WebUI（Chromium），阅读器/回放截图来自打包 ZIP 内置页面离线 Chromium 检查。</p>
 </body></html>

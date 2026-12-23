@@ -8,7 +8,7 @@
   "branch": "feat/evolve-algorithm-parity",
   "commit": "2d03951（代码 566d267 / 9d01d86 / 7b31140）",
   "package_sha256": "e0d81f3e4b7525b835b9722b8f75a38807b12fd58818341ce64e7a96d385345e",
-  "summary": "按接入流程完成 Evolve 算法插件阶段 1–9：原版清单 26 项、能力对照 26 项、D1–D3 方案与接口登记；实现统一算法接口与独立模块注册（c1）、任务选择与未知算法拒绝（c2）、面板已注册算法信息与参数提示（c3）。单元测试新增 11 项全过，全量 524 项仅环境基线 test_numeric 1 个错误；真机在隔离 WorkSwarm 0.2.11.beta1 完成面板信息/菜单、未知算法拒绝、OpenEvolve 小预算完整流程、失败卡重试、停止保留已计分候选、修改分支反馈与真实回放源码 Diff 验证。",
+  "summary": "按接入流程完成 Evolve 算法插件阶段 1–9：原版清单 26 项、能力对照 26 项、D1–D3 方案与接口登记；实现统一算法接口与独立模块注册（c1）、任务选择与未知算法拒绝（c2）、面板已注册算法信息与参数提示（c3）。单元测试新增 11 项全过，全量 524 项仅环境基线 test_numeric 1 个错误；真机在隔离 WorkSwarm 0.2.11.beta1 完成面板信息/菜单、未知算法拒绝、OpenEvolve 小预算完整流程、失败卡重试、停止保留已计分候选、修改分支反馈与真实回放源码 Diff 验证。 对齐审计：本特性为广实新需求，原版算法默认/预算常量按源码核对；stub/原版读归一化/桌面 UI 视觉/原版测试项差异已在 parity 改判不适用/等价，测试为插件自测不冒充原版测试。",
   "install": "通过网关 extensions.v2.install 在隔离宿主安装 ScienceDiscovery-0.9.245.zip；extensions.v2.query 确认 science.discovery.brand 与 science.discovery.research 均为 0.9.245 success；扩展运行路径为 /tmp/sd-verify/workswarm-isolated-data/extension_pkgs/science.discovery.native/0.9.245/plugins/research。",
   "cases": [
     {
@@ -105,12 +105,13 @@
   "not_passed": [],
   "appendix": [
     "阶段 1 清单：接入记录/evolve-algorithm/design/evolve_algorithm_features.{md,json}（26 项）",
-    "阶段 2 对照：接入记录/evolve-algorithm/design/evolve_algorithm_parity.{md,json}（可直接补齐 14 / 一致 6 / 不适用 5 / 等价 1）",
+    "阶段 2 对照（对齐审计后）：接入记录/evolve-algorithm/design/evolve_algorithm_parity.{md,json}（等价 10 / 一致 7 / 不适用 9；原“可直接补齐 14”不再机械记为一致，差异项已说明）",
     "阶段 3/4：D1_分类定路与开发顺序.md、D2_开发方案.md、D3_依赖WorkSwarm.md（无新增宿主接口）",
     "提交：566d267 c1 注册表；9d01d86 c2 任务选择与拒绝；7b31140 c3 面板信息；40fb6d3 文档；2d03951 版本 0.9.245",
     "全量测试：524 项，唯一失败 test_workspace.Workspace.test_numeric（bwrap execvp 宿主 python 环境基线）",
     "真机证据：reports/真机证据-20261222/evolve_algorithm_real.json、evolve_second_real.json",
-    "依赖宿主：无新增接口；沿用 WebUI 已允许组件与 conversation.panel.right/input.below 槽位"
+    "依赖宿主：无新增接口；沿用 WebUI 已允许组件与 conversation.panel.right/input.below 槽位",
+    "对齐审计说明：本特性为广实 #2566 新需求；PUCT/OpenEvolve 默认、engine 类、method 与预算常量对照原版源码，插件测试为插件自测（未运行原版测试）；stub 引擎、原版读路径归一化、桌面 UI 视觉与原版测试项已改判不适用/等价并在 parity 中注明差异。"
   ],
   "screenshot_note": "验证截图已生成并保存到 接入记录/<特性>/验收截图/20261222-真机验证/；HTML 报告已内嵌图片，可单独打开。界面会话/设置截图来自隔离宿主真实 WebUI（Chromium），阅读器/回放截图来自打包 ZIP 内置页面离线 Chromium 检查。",
   "screenshots": [
