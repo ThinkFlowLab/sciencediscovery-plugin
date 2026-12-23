@@ -862,7 +862,7 @@ def version_changes(state, base, selected):
     return result
 
 
-def view(slot, state, image_url=None, files=None, preview=None):
+def view(slot, state, image_url=None, files=None, preview=None, results=None):
     mode = state["mode"]
     active = mode != "off"
     branches = state["branches"]
@@ -1276,6 +1276,19 @@ def view(slot, state, image_url=None, files=None, preview=None):
         control = row(action("关闭自动审查" if enabled else "开启自动审查",
                              "quick_disable" if enabled else "quick_enable", type="text"),
                       muted("本会话 · 快速 · 登记 Markdown 后约 1 分钟检查引用"), wrap=True)
+        queue = quick_review.list_jobs(state, results)
+        queue_card = None
+        if queue:
+            lines = []
+            for j in queue:
+                pending = j["status"] in ("queued", "paused")
+                lines.append(row(
+                    text(f"{Path(j['file']).name or '未命名'} · {j['label']}"),
+                    muted("到期 " + time.strftime("%H:%M:%S", time.localtime(j["dueAt"]))),
+                    *([action("取消检查", "audit_cancel_" + str(j["versionId"]), type="text")] if pending else []),
+                    wrap=True,
+                ))
+            queue_card = card(section("检查队列", tag(str(len(queue)))), *lines)
         if not versions:
             return panel(
                 section("成果版本", export),
@@ -1618,6 +1631,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
         return panel(
             section(f"成果版本　已保存 {len(versions)} / {lab.VERSION_LIMIT}", export),
             control,
+            *([queue_card] if queue_card else []),
             card(
                 row(icon("file-text"), picker, wrap=True),
                 *([muted("附测试复算会读取并附上冻结的测试源码、基线和优选代码。请先核对分享权限。"
@@ -3100,10 +3114,15 @@ def declared_versions(state, request_id):
 
 def audit_card(v, result):
     title = row(tag("快速"), text(Path(v["file"]).name, strong=True), wrap=True)
+    cancelled = v["quick_task"].get("status") == "cancelled"
+    if cancelled and (not result or result.get("task", {}).get("status") != "completed"):
+        # A cancelled check keeps its history but must not look pending; nothing was produced.
+        return card(title, muted("已取消检查。"))
     if not result:
         wait = max(0, math.ceil(v["quick_task"]["dueAt"] - time.time()))
         return row(title, muted("等待审查 · 约 1 分钟" if wait else "正在审查"),
-                   action("查看审查", "audit_" + str(v["id"]), type="text"), wrap=True)
+                   action("查看审查", "audit_" + str(v["id"]), type="text"),
+                   action("取消检查", "audit_cancel_" + str(v["id"]), type="text"), wrap=True)
     if result.get("error"):
         return card(title, muted(result["error"]))
     task = result["task"]
@@ -4039,7 +4058,7 @@ class Research:
             if (check and check[0] == pref.version and
                     check[1] == lab.digest(json.dumps(memory.snapshot(state), sort_keys=True))):
                 state["_graph_result"] = check[2]
-        url = files = preview = fresh = None
+        url = files = preview = fresh = results = None
         if req.target.instance_key == "reader":
             key = (ops.session_context.metadata.get("user_id", ""), req.target.key)
             old = self.drawings.get(key)
@@ -4234,6 +4253,8 @@ class Research:
             body = None
         if req.target.slot_id == PANEL and body is None:
             page = state.get("page", "tree")
+            if page == "versions":
+                results = quick_review.stored(ops, STATE, state)
             if page == "tools" and state.get("picker") != "carry":
                 state = dict(state, _expert_status=await setup_sd.current_experts())
             if page == "preview":
@@ -4270,7 +4291,7 @@ class Research:
                         )
         try:
             req = replace(
-                req, root=body or view(req.target.slot_id, state, url, files, preview)
+                req, root=body or view(req.target.slot_id, state, url, files, preview, results)
             )
             result = await next_handler(Event(event.event_type, req))
             if fresh and result.status == "delivered":
@@ -4770,6 +4791,27 @@ class Research:
                     state["automaticReviewEnabled"] = key == "quick_enable"
                     await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                     await self.render_targets(ops, [(PANEL, "notebook")])
+                return receipt
+            if key.startswith("audit_cancel_"):
+                # Must be checked before audit_: a longer key sharing that prefix would be swallowed there.
+                target = event.event_input.target
+                owner = (target.slot_id == PANEL and target.instance_key == "notebook"
+                         and state.get("page") == "versions")
+                reply = target.slot_id == AFTER
+                vid = key[len("audit_cancel_"):]
+                if (sid and target.session_id == sid[1] and (owner or reply) and vid.isdigit()):
+                    hit = next((v for v in state.get("versions", [])
+                                if str(v["id"]) == vid and v.get("quick_task")), None)
+                    if hit is not None:
+                        quick_review.cancel(hit)
+                        await recovery.put(ops, STATE, state, expected_version=snapshot.version)
+                        # The reply of the declaring message owns the AFTER audit card.
+                        reply_key = target.instance_key if reply else (
+                            hit.get("reply_request") or hit.get("request_id") or "")
+                        targets = [(PANEL, "notebook")]
+                        if reply_key:
+                            targets.append((AFTER, reply_key))
+                        await self.render_targets(ops, targets)
                 return receipt
             if key.startswith("audit_"):
                 target = event.event_input.target
