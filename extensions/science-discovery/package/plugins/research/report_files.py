@@ -111,9 +111,9 @@ def inherited(previous, text):
     if not inputs:
         return None
     aliases = {item["alias"] for item in inputs}
-    # A new unresolved alias must come from this turn's declare_claim instead.
-    if tokens - aliases:
-        return None
+    # SD keeps every old reference whose alias still appears in the revised
+    # body; a newly written alias is simply left unresolved (the outer layer
+    # reports missing chips) rather than discarding the old inherited refs.
     claims = []
     for claim in previous.get("file_claims", []):
         if not isinstance(claim, dict):
