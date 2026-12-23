@@ -1069,11 +1069,14 @@ def view(slot, state, image_url=None, files=None, preview=None):
             resources.append(muted("暂时无法读取专家状态，请刷新或打开左侧「专家」查看。"))
         else:
             pending, missing = experts["pending"], experts["missing"]
+            removed = experts.get("removed", [])
             resources.append(text(
                 f"科研专家 · 已安装 {experts['installed']} 项，待安装 {len(pending)} 项"
             ))
             if pending:
                 resources.append(muted("在左侧「专家」按需安装 " + "、".join(pending)))
+            if removed:
+                resources.append(muted(f"按用户设置移除 {len(removed)} 项 · 不会自动重装"))
             if missing:
                 resources.append(muted(f"未找到 {len(missing)} 份模板，请检查导入进度。"))
         mcp = [muted("只授权一个可信的只读工具。外部工具的实际副作用由连接器决定。")]

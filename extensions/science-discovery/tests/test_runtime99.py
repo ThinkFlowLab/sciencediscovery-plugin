@@ -28,8 +28,13 @@ class Cases(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 json.loads(z.read("manifest.json"))["package_type"], "extension"
             )
+            names = z.namelist()
             self.assertEqual(
-                len([s for s in z.namelist() if s.endswith("/SKILL.md")]), 17
+                len([s for s in names if s.startswith("plugins/research/resources/skills/") and s.endswith("/SKILL.md")]),
+                17,
+            )
+            self.assertEqual(
+                len([s for s in names if "/experts/" in s and "/skills/" in s and s.endswith("/SKILL.md")]), 8
             )
             self.assertEqual(
                 len(

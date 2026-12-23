@@ -1,17 +1,22 @@
 {
   "package_type": "agent_template",
   "name": "sd-report-writer",
-  "description": "根据已有材料撰写报告，说明证据之间的联系、矛盾和空白。",
+  "description": "Report writing agent: synthesizes domain summaries into the requested final report format without adding new findings.",
   "display_name": {
-    "zh": "SD · 研究报告撰写",
-    "en": "sd-report-writer"
+    "zh": "report-writer",
+    "en": "report-writer"
   },
   "display_description": {
-    "zh": "根据已有材料撰写报告，说明证据之间的联系、矛盾和空白。",
+    "zh": "Report writing agent: synthesizes domain summaries into the requested final report format without adding new findings.",
     "en": "Report writing agent: synthesizes domain summaries into the requested final report format without adding new findings."
   },
   "persona": {
     "dir": "./persona"
   },
-  "skills": []
+  "skills": [
+    {
+      "dir": "./skills/report-writer",
+      "mode": "all"
+    }
+  ]
 }

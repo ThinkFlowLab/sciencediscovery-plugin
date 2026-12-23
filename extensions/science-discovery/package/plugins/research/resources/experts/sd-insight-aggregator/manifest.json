@@ -1,17 +1,22 @@
 {
   "package_type": "agent_template",
   "name": "sd-insight-aggregator",
-  "description": "合并来自不同研究分支的发现。",
+  "description": "Insight aggregator agent: synthesizes insights from multiple independent assessment results into a concise, actionable summary for tree propagation. Cross-validates expert scores, identifies patterns and discrepancies, and produces semantic insight without calculating or overriding scores.",
   "display_name": {
-    "zh": "SD · 研究洞察汇总",
-    "en": "sd-insight-aggregator"
+    "zh": "insight-aggregator",
+    "en": "insight-aggregator"
   },
   "display_description": {
-    "zh": "合并来自不同研究分支的发现。",
+    "zh": "Insight aggregator agent: synthesizes insights from multiple independent assessment results into a concise, actionable summary for tree propagation. Cross-validates expert scores, identifies patterns and discrepancies, and produces semantic insight without calculating or overriding scores.",
     "en": "Insight aggregator agent: synthesizes insights from multiple independent assessment results into a concise, actionable summary for tree propagation. Cross-validates expert scores, identifies patterns and discrepancies, and produces semantic insight without calculating or overriding scores."
   },
   "persona": {
     "dir": "./persona"
   },
-  "skills": []
+  "skills": [
+    {
+      "dir": "./skills/insight-aggregator",
+      "mode": "all"
+    }
+  ]
 }
