@@ -37,6 +37,7 @@
 <li>全量测试：524 项，唯一失败 test_workspace.Workspace.test_numeric（bwrap execvp 宿主 python 环境基线）</li>
 <li>真机证据：reports/真机证据-20261222/evolve_algorithm_real.json、evolve_second_real.json</li>
 <li>依赖宿主：无新增接口；沿用 WebUI 已允许组件与 conversation.panel.right/input.below 槽位</li>
-<li>对齐审计说明：本特性为广实 #2566 新需求；PUCT/OpenEvolve 默认、engine 类、method 与预算常量对照原版源码，插件测试为插件自测（未运行原版测试）；stub 引擎、原版读路径归一化、桌面 UI 视觉与原版测试项已改判不适用/等价并在 parity 中注明差异。</li></ul>
+<li>对齐审计说明：本特性为广实 #2566 新需求；PUCT/OpenEvolve 默认、engine 类、method 与预算常量对照原版源码，插件测试为插件自测（未运行原版测试）；stub 引擎、原版读路径归一化、桌面 UI 视觉与原版测试项已改判不适用/等价并在 parity 中注明差异。</li>
+<li>特性性质：SD 原版无 Evolve 算法插件功能，本特性为广实 #2566 新需求；原版条目仅作现有 PUCT/OpenEvolve 行为回归基线，插件注册/任务选择/未知拒绝/面板算法信息为新增能力</li></ul>
 <p>验证截图已生成并保存到 接入记录/&lt;特性&gt;/验收截图/20261222-真机验证/；HTML 报告已内嵌图片，可单独打开。界面会话/设置截图来自隔离宿主真实 WebUI（Chromium），阅读器/回放截图来自打包 ZIP 内置页面离线 Chromium 检查。</p>
 </body></html>

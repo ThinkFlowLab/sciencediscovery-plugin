@@ -188,5 +188,6 @@
       "source": "apps/desktop/tests/evolve-model.test.ts:evolveCommandAlgorithm",
       "upstream_test": "apps/desktop/tests/evolve-model.test.ts::evolveCommandAlgorithm"
     }
-  ]
+  ],
+  "feature_nature": "广实 #2566 新需求；SD 原版无此插件功能；原版条目仅作现有算法行为回归基线"
 }

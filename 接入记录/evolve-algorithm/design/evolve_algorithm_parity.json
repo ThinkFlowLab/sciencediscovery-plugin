@@ -309,5 +309,6 @@
     }
   ],
   "after_implementation": true,
-  "corrected_after_audit": "原 parity 在实施后把大量“可直接补齐”机械改成“一致”，并忽略 stub/错误契约/UI 交互/原版测试差异；审计后：内置 PUCT/OpenEvolve 预算/默认值等真一致项保留一致，错误/健康/日志/动态 schema/UI/命令扩展改等价并注明差异，原版读归一化与 stub 语义改不适用，原版测试项改不适用（插件测试为自测，不冒充原版测试）。"
+  "corrected_after_audit": "原 parity 在实施后把大量“可直接补齐”机械改成“一致”，并忽略 stub/错误契约/UI 交互/原版测试差异；审计后：内置 PUCT/OpenEvolve 预算/默认值等真一致项保留一致，错误/健康/日志/动态 schema/UI/命令扩展改等价并注明差异，原版读归一化与 stub 语义改不适用，原版测试项改不适用（插件测试为自测，不冒充原版测试）。",
+  "feature_nature": "广实 #2566 新需求；SD 原版无此插件功能；原版条目仅作现有算法行为回归基线"
 }
