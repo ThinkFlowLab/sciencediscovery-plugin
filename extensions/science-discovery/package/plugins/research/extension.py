@@ -224,6 +224,30 @@ def graph_card(state):
     )
 
 
+def memory_records_card(state):
+    evidence = [item for item in (state.get("memory_evidence") or [])
+                if isinstance(item, dict) and not item.get("deleted")]
+    claims = [item for item in (state.get("memory_claims") or [])
+              if isinstance(item, dict) and not item.get("deleted")]
+    items = [text("记忆记录", strong=True),
+             muted(f"证据 {len(evidence)} · 主张 {len(claims)}（最多显示各 10 条）")]
+    if not evidence and not claims:
+        items.append(muted("尚未声明证据或主张。模型调用 declare_evidence / declare_claim 后会显示在这里。"))
+    for item in evidence[:10]:
+        items.append(row(
+            tag("证据"), text(str(item.get("text") or "")[:80]),
+            action("删除", "memory_delete_evidence_" + str(item.get("id")), type="text"),
+            wrap=True,
+        ))
+    for item in claims[:10]:
+        items.append(row(
+            tag("主张", "processing"), text(str(item.get("text") or "")[:80]),
+            action("删除", "memory_delete_claim_" + str(item.get("id")), type="text"),
+            wrap=True,
+        ))
+    return card(column(*items, gap="sm"))
+
+
 def tool_trace_label(tool):
     if tool["name"] == "mcp_sdresearch_evolve_run":
         return f"{tool['name']} · 作业编号 {tool.get('id') or '未记录'} · 评分规则 {tool.get('sha') or '未记录'}"
@@ -1092,6 +1116,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
         return panel(
             section("工具与资源", action("保存与恢复研究", "carry_list", icon="clock")),
             graph_card(state),
+            memory_records_card(state),
             card(
                 text("后端自检", strong=True),
                 muted(source),
@@ -4731,6 +4756,24 @@ class Research:
             target = event.event_input.target
             if target.slot_id == PANEL and target.instance_key == "notebook":
                 await self.graph_control(ops, key)
+            return receipt
+        if key.startswith("memory_delete_"):
+            target = event.event_input.target
+            parts = key.split("_", 3)
+            if (sid and len(parts) == 4 and target.slot_id == PANEL
+                    and target.instance_key in ("", "notebook")
+                    and target.session_id == sid[1]):
+                from . import science_memory
+
+                snap = await recovery.get(ops, STATE)
+                fresh = unpack(snap)
+                deleted = science_memory.delete_record(fresh, parts[2], parts[3])
+                if "error" not in deleted:
+                    try:
+                        await recovery.put(ops, STATE, fresh, expected_version=snap.version)
+                    except RuntimeError:
+                        pass
+                await self.render_targets(ops, [(PANEL, "notebook")])
             return receipt
         if key == "sd_numerical":
             target = event.event_input.target
