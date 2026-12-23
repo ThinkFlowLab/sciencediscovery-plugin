@@ -111,5 +111,31 @@
     "全量测试：518 项，唯一失败 test_workspace.Workspace.test_numeric（环境基线）",
     "真机证据：reports/真机证据-20261222/web_config_real.json、web_real_chat.json、proxy_host_check.json"
   ],
-  "screenshot_note": "本报告采用网关配置/聊天事件、会话历史与宿主源码/单元证据，未生成真机截图；无截图原因：验收环境为无图形桌面的 WSL2，配置与搜索链路通过 WebSocket 事件取证。"
+  "screenshot_note": "验证截图已生成并保存到 接入记录/<特性>/验收截图/20261222-真机验证/；HTML 报告已内嵌图片，可单独打开。界面会话/设置截图来自隔离宿主真实 WebUI（Chromium），阅读器/回放截图来自打包 ZIP 内置页面离线 Chromium 检查。",
+  "screenshots": [
+    {
+      "no": "01",
+      "title": "宿主搜索免费引擎开关与密钥配置",
+      "file": "../验收截图/20261222-真机验证/01-搜索免费引擎开关与密钥配置.png",
+      "note": "设置→智能体→网页搜索：DuckDuckGo/Bing 开关开启（截图前通过 config.set 持久化），Jina/博查/Perplexity/Serper API 密钥配置项"
+    },
+    {
+      "no": "02",
+      "title": "密钥输入密码脱敏",
+      "file": "../验收截图/20261222-真机验证/02-密钥输入密码脱敏.png",
+      "note": "Jina API 密钥配置弹窗使用 password 输入（密码圆点显示），不显示明文"
+    },
+    {
+      "no": "03",
+      "title": "真实检索与抓取结果",
+      "file": "../验收截图/20261222-真机验证/03-真实检索与抓取结果.png",
+      "note": "开启 DDG/Bing 后真实会话调用 free_search + fetch_webpage，返回 python.org 官网链接与页面标题"
+    },
+    {
+      "no": "04",
+      "title": "全部搜索关闭时的提示",
+      "file": "../验收截图/20261222-真机验证/04-全部关闭时无搜索API提示.png",
+      "note": "DDG/Bing 全部关闭后模型明确说明无可用网页搜索 API，未伪造检索结果"
+    }
+  ]
 }
