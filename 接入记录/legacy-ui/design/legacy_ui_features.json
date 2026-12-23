@@ -1,0 +1,143 @@
+{
+  "upstream": {
+    "repo": "openJiuwen-ai/sciencediscovery",
+    "commit": "3847d728a"
+  },
+  "feature": "SD 原版完整操作界面",
+  "total": 19,
+  "items": [
+    {
+      "id": "A1",
+      "group": "A",
+      "description": "桌面应用主壳（App 根组件、会话与侧栏组织）",
+      "source": "apps/desktop/src/App.tsx:export function App(",
+      "upstream_test": "apps/desktop/tests/boot-screens.test.tsx::"
+    },
+    {
+      "id": "A2",
+      "group": "A",
+      "description": "侧栏会话与项目列表",
+      "source": "apps/desktop/src/views/Sidebar.tsx:export function Sidebar(",
+      "upstream_test": "apps/desktop/tests/sidebar.test.tsx::"
+    },
+    {
+      "id": "A3",
+      "group": "A",
+      "description": "输入框、队列、附件托盘",
+      "source": "apps/desktop/src/views/Composer.tsx:export function Composer(",
+      "upstream_test": "apps/desktop/tests/composer.test.tsx::"
+    },
+    {
+      "id": "A4",
+      "group": "A",
+      "description": "工作区文件树构建与搜索",
+      "source": "apps/desktop/src/app/file-tree.ts:export function buildFileTree",
+      "upstream_test": "apps/desktop/tests/"
+    },
+    {
+      "id": "A5",
+      "group": "A",
+      "description": "多标签预览状态",
+      "source": "apps/desktop/src/app/preview-tabs.ts:export interface TabState",
+      "upstream_test": "apps/desktop/tests/document-cache.test.ts::"
+    },
+    {
+      "id": "A6",
+      "group": "A",
+      "description": "左右面板可拖拽分栏与宽度",
+      "source": "apps/desktop/src/app/panel-split.ts:export const LIST_DEFAULT_WIDTH",
+      "upstream_test": "apps/desktop/tests/sidebar-width.test.ts::"
+    },
+    {
+      "id": "B1",
+      "group": "B",
+      "description": "文档预览类型分发（Markdown/JSON/CSV/代码/HTML/图片/PDF）",
+      "source": "apps/desktop/src/views/DocumentPreview.tsx:export function DocumentPreview(",
+      "upstream_test": "apps/desktop/tests/document-preview.test.tsx::"
+    },
+    {
+      "id": "B2",
+      "group": "B",
+      "description": "XLSX 工作簿多 Sheet 渲染与切换",
+      "source": "apps/desktop/src/views/DocumentPreview.tsx:function WorkbookView",
+      "upstream_test": "apps/desktop/tests/xlsx.test.ts::"
+    },
+    {
+      "id": "B3",
+      "group": "B",
+      "description": "PDB/CIF 等分子结构三维渲染",
+      "source": "apps/desktop/src/views/StructureViewer.tsx:export default function StructureViewer",
+      "upstream_test": "apps/desktop/tests/document-preview.test.tsx::"
+    },
+    {
+      "id": "B4",
+      "group": "B",
+      "description": "阅读字号持久化与全屏/放大控件",
+      "source": "apps/desktop/src/views/ReaderFontControls.tsx:export function ReaderFontControls",
+      "upstream_test": "apps/desktop/tests/reader-font.test.ts::"
+    },
+    {
+      "id": "B5",
+      "group": "B",
+      "description": "Markdown 渲染与引用芯片",
+      "source": "apps/desktop/src/Markdown.tsx:export const Markdown = memo",
+      "upstream_test": "apps/desktop/tests/document-preview.test.tsx::"
+    },
+    {
+      "id": "C1",
+      "group": "C",
+      "description": "完整系统设置对话框（模型/搜索/记忆等分组）",
+      "source": "apps/desktop/src/views/SystemSettingsDialog.tsx:export type SettingsGroup",
+      "upstream_test": "apps/desktop/tests/about-settings.test.tsx::"
+    },
+    {
+      "id": "C2",
+      "group": "C",
+      "description": "轨迹时间线与事件筛选视图",
+      "source": "apps/desktop/src/views/Trajectory.tsx:function atBottom",
+      "upstream_test": "apps/desktop/tests/trajectory-view.test.tsx::"
+    },
+    {
+      "id": "C3",
+      "group": "C",
+      "description": "科学记忆卡片与溯源对话框",
+      "source": "apps/desktop/src/views/MemoryCardDialog.tsx:export type ErrorRecovery",
+      "upstream_test": "apps/desktop/tests/api-memory.test.ts::"
+    },
+    {
+      "id": "C4",
+      "group": "C",
+      "description": "成果对话框与导出",
+      "source": "apps/desktop/src/views/ArtifactDialog.tsx:export function ArtifactDialog",
+      "upstream_test": "apps/desktop/tests/artifact-directory.test.tsx::"
+    },
+    {
+      "id": "C5",
+      "group": "C",
+      "description": "研究包导出导入对话框",
+      "source": "apps/desktop/src/views/ResearchPackage.tsx:export interface PackageRequest",
+      "upstream_test": "apps/desktop/tests/document-cache.test.ts::"
+    },
+    {
+      "id": "C6",
+      "group": "C",
+      "description": "全屏图标控件",
+      "source": "apps/desktop/src/views/FullscreenIcon.tsx:export function FullscreenIcon",
+      "upstream_test": "apps/desktop/tests/document-preview.test.tsx::"
+    },
+    {
+      "id": "D1",
+      "group": "D",
+      "description": "阅读字号常量与默认值",
+      "source": "apps/desktop/src/app/reader-font.ts:export const READER_FONT_SIZES",
+      "upstream_test": "apps/desktop/tests/reader-font.test.ts::"
+    },
+    {
+      "id": "D2",
+      "group": "D",
+      "description": "预览快照缓存",
+      "source": "apps/desktop/src/app/document-cache.ts:export ",
+      "upstream_test": "apps/desktop/tests/document-cache.test.ts::"
+    }
+  ]
+}
