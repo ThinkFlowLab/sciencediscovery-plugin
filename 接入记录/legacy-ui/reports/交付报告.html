@@ -5,11 +5,11 @@
 <p class="meta">验收日期：2026-12-22　|　插件版本：0.9.245　|　宿主：WorkSwarm v0.2.11.beta1（独立隔离实例 ws://127.0.0.1:24000/ws；共享宿主未改动）　|　系统：Linux (WSL2)</p>
 <p class="meta">原版 SD：<code>3847d728a</code>　|　分支/提交：<code>feat/legacy-ui-parity</code> / <code>c1d34c3（测试 0c5f784）</code>　|　包 SHA-256：<code>5e09f518867e05ba5332b01f39c84897ff0658d1e060bf850975ff7e2abb68b2</code></p>
 <h2>第 0 章 摘要</h2>
-<p>按接入流程完成 SD 原版完整操作界面阶段 1–9：原版清单 19 项、能力对照 19 项（等价 8 / 一致 4 / 不适用 3 / 依赖宿主 4）、D1–D3 界面范围与宿主接口需求（R1 全屏/字号、R2 文件树多标签、R3 轨迹）。本特性不复制完整桌面工作台，只验证插件已承接的宿主 shell、槽位、阅读器与兼容限制；新增槽位/兼容测试 5 项通过，全量 518 项仅基线 test_numeric 1 错误；离线 Chromium 阅读器检查覆盖 PDB/Mol*/CIF 晶胞/Markdown/XLSX；真机验证多会话槽位渲染隔离、reader 实例与重连恢复。</p>
+<p>按接入流程完成 SD 原版完整操作界面阶段 1–9：原版清单 19 项、能力对照 19 项（审计后 等价 4 / 不适用 10 / 依赖宿主 5）、D1–D3 界面范围与宿主接口需求（R1 全屏/字号、R2 文件树多标签、R3 轨迹）。本特性不复制完整桌面工作台，只验证插件已承接的宿主 shell、槽位、阅读器与兼容限制；新增槽位/兼容测试 5 项通过，全量 518 项仅基线 test_numeric 1 错误；离线 Chromium 阅读器检查覆盖 PDB/Mol*/CIF 晶胞/Markdown/XLSX；真机验证多会话槽位渲染隔离、reader 实例与重连恢复。</p>
 <p>检查点统计：通过 7；真机未验证 1；有缺陷 0；缺界面入口 0；等宿主接口 1（共 9 项）。</p>
 <h3>用例结论</h3><table><thead><tr><th>用例</th><th>名称</th><th>结论</th><th>证据 / 说明</th></tr></thead><tbody>
 <tr><td>E2E-PREV-01</td><td>多格式科学文件预览与全屏</td><td>部分通过</td><td>check_reader.log（PDB 旋转/放大/Esc/退出/恢复）、check_molstar.log/check_molstar-cif.log（Mol* 懒加载/关闭重开/CIF 晶胞展开）、check_documents.log（Markdown 打开/源文切换、XLSX 两 Sheet 切换）；legacy_ui_real.json reader_render present=true root=Panel；Markdown 全屏与字号持久化受宿主 fullscreen API 拒绝/localStorage 禁用限制（R1）</td></tr>
-<tr><td>PLG-SLOT-01</td><td>插件 UI 槽位与多会话渲染</td><td>通过</td><td>tests/test_ui_slots_compat.py 5 项通过；legacy_ui_real.json：manifest 4 contribution 在宿主 allowlist，mode/notebook 槽位渲染，会话 A mode=evolve 而 B 仍 off（状态隔离），reader 实例渲染 Panel，重连后两会话可渲染</td></tr>
+<tr><td>PLG-SLOT-01</td><td>插件 UI 槽位与多会话渲染</td><td>通过</td><td>tests/test_ui_slots_compat.py 5 项通过；legacy_ui_real.json：manifest 4 contribution 在宿主 allowlist，mode/notebook 槽位渲染，会话 A mode=evolve 而 B 仍 off（状态隔离），reader 实例渲染 Panel，重连后两会话可渲染（PLG-SLOT-01 为插件-宿主槽位契约验证，不等价于 SD 桌面 UI）</td></tr>
 <tr><td>PLG-COMPAT-01</td><td>跨平台行为与限制提示</td><td>部分通过</td><td>无隔离后端拒绝并提示 Linux bubblewrap/macOS sandbox-exec；离线运行时错误平台/旧 macOS 拒绝（test_ui_slots_compat.py）；Linux 真机通过；macOS/Windows 无真机环境，仅静态/单测与文档说明</td></tr></tbody></table>
 <h2>第 1 章 安装</h2>
 <p>通过网关 extensions.v2.install 在隔离宿主安装 ScienceDiscovery-0.9.245.zip；extensions.v2.query 确认 science.discovery.brand 与 science.discovery.research 均为 0.9.245 success。</p>
@@ -31,10 +31,11 @@
 <tr><td>R1</td><td>Markdown 全屏/字号持久化（E2E-PREV-01 子项）</td><td>等宿主开放接口：宿主拒绝 fullscreen API、无阅读器字号设置接口，插件 reader 构建禁用 localStorage</td><td>请宿主开放面板全屏/字号设置接口；插件侧结构查看已用阅读器内放大替代</td></tr>
 <tr><td>C1</td><td>macOS / Windows 真机行为（PLG-COMPAT-01 子项）</td><td>只缺验证条件：本机只有 Linux（WSL2）环境</td><td>在 macOS 14+ 与 Windows 真机安装 0.9.245 包复验平台提示与阅读器行为</td></tr></tbody></table>
 <h2>第 4 章 附录</h2><ul><li>阶段 1 清单：接入记录/legacy-ui/design/legacy_ui_features.{md,json}（19 项）</li>
-<li>阶段 2 对照：接入记录/legacy-ui/design/legacy_ui_parity.{md,json}</li>
+<li>阶段 2 对照（对齐审计后）：接入记录/legacy-ui/design/legacy_ui_parity.{md,json}（等价 4 / 不适用 10 / 依赖宿主 5；原将宿主替代界面记为等价的 8 项已改判/收敛）</li>
 <li>阶段 3/4：D1_分类定路与开发顺序.md、D2_开发方案.md、D3_依赖WorkSwarm.md（R1 全屏/字号、R2 文件树/多标签、R3 轨迹）</li>
 <li>提交：0c5f784 槽位/兼容/阅读器检查；c1d34c3 版本 0.9.245</li>
 <li>全量测试：518 项，唯一失败 test_workspace.Workspace.test_numeric（环境基线）</li>
-<li>真机证据：reports/真机证据-20261222/legacy_ui_real.json；离屏浏览器日志见 验收日志/阶段7-*.log</li></ul>
+<li>真机证据：reports/真机证据-20261222/legacy_ui_real.json；离屏浏览器日志见 验收日志/阶段7-*.log</li>
+<li>对齐审计说明：本特性是“不完整纳入插件化”的界面范围/槽位/兼容验证。原 parity 将宿主替代界面（主壳/侧栏/composer/设置/记忆/成果对话框）记等价、将适配后的阅读器组件记一致过宽/过严；已改判不适用/等价/依赖宿主。插件测试 test_ui_slots_compat.py 为插件-宿主契约自测，不冒充 SD 原版测试；PLG-SLOT-01 仅证明插件槽位/多会话集成，不等价于 SD 桌面 UI。</li></ul>
 <p>验证截图已生成并保存到 接入记录/&lt;特性&gt;/验收截图/20261222-真机验证/；HTML 报告已内嵌图片，可单独打开。界面会话/设置截图来自隔离宿主真实 WebUI（Chromium），阅读器/回放截图来自打包 ZIP 内置页面离线 Chromium 检查。</p>
 </body></html>
