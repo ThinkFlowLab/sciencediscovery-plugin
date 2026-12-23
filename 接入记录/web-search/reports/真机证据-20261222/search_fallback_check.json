@@ -1,0 +1,20 @@
+{
+  "ddg_fails_bing_fallback": {
+    "engine": "bing",
+    "rows": [
+      {
+        "title": "Bing result",
+        "url": "https://example.com/b",
+        "snippet": "ok"
+      }
+    ]
+  },
+  "all_fail": {
+    "raised": true,
+    "message": "duckduckgo: ddg down | duckduckgo-jina: jina down | bing: bing down"
+  },
+  "all_disabled": {
+    "raised": true,
+    "message": "all free search engines are disabled"
+  }
+}

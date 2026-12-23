@@ -1,0 +1,106 @@
+{
+  "version_query": [
+    [
+      "science.discovery.brand",
+      "0.9.245",
+      "success"
+    ],
+    [
+      "science.discovery.research",
+      "0.9.245",
+      "success"
+    ]
+  ],
+  "config_before": {
+    "freeSearch": {
+      "free_search_ddg_enabled": "false",
+      "free_search_bing_enabled": "false",
+      "free_search_proxy_url": ""
+    },
+    "keys": {
+      "jina_api_key": {
+        "present": false,
+        "masked": false,
+        "length": 0
+      },
+      "bocha_api_key": {
+        "present": false,
+        "masked": false,
+        "length": 0
+      },
+      "perplexity_api_key": {
+        "present": false,
+        "masked": false,
+        "length": 0
+      },
+      "serper_api_key": {
+        "present": false,
+        "masked": false,
+        "length": 0
+      },
+      "api_key": {
+        "present": true,
+        "masked": false,
+        "length": 12
+      },
+      "vision_api_key": {
+        "present": false,
+        "masked": false,
+        "length": 0
+      },
+      "audio_api_key": {
+        "present": false,
+        "masked": false,
+        "length": 0
+      },
+      "video_api_key": {
+        "present": false,
+        "masked": false,
+        "length": 0
+      }
+    },
+    "proxyFields": [
+      "free_search_proxy_url"
+    ],
+    "searchFields": [
+      "free_search_ddg_enabled",
+      "free_search_bing_enabled",
+      "free_search_proxy_url"
+    ]
+  },
+  "toggle_on": {
+    "ok": true,
+    "payload": {
+      "updated": [
+        "free_search_ddg_enabled"
+      ],
+      "applied_without_restart": true
+    },
+    "value_after": "true"
+  },
+  "toggle_restore": {
+    "ok": true,
+    "payload": {
+      "updated": [
+        "free_search_ddg_enabled"
+      ],
+      "applied_without_restart": true
+    },
+    "value_after": "false",
+    "expected": "false"
+  },
+  "unknown_key": {
+    "ok": true,
+    "error": null,
+    "code": null
+  },
+  "proxy_toggle": {
+    "set_ok": true,
+    "updated": [
+      "free_search_proxy_url"
+    ],
+    "value_after": "http://127.0.0.1:3128",
+    "restore_ok": true,
+    "restored_value": ""
+  }
+}

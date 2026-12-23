@@ -1,0 +1,142 @@
+{
+  "title": "联网搜索 真机验收报告",
+  "date": "2026-12-22",
+  "plugin_version": "0.9.245",
+  "host_version": "WorkSwarm v0.2.11.beta1（独立隔离实例 ws://127.0.0.1:24000/ws；共享宿主未改动）",
+  "os": "Linux (WSL2)",
+  "upstream_commit": "3847d728a",
+  "branch": "feat/web-search-parity",
+  "commit": "a7989c1（代码 9e30c5b）",
+  "package_sha256": "e91288aef568d3d6c22fb18478fd0724c8cce6aa3073cf228ac3e57d379ba9c0",
+  "summary": "按接入流程完成联网搜索阶段 1–9：原版清单 23 项、对照 23 项（审计后 等价 4 / 不适用 12 / 依赖宿主 7）；方案确定直接使用 WorkSwarm 原生搜索/抓取能力，修复插件 ALLOWED 缺少宿主实际工具名 free_search/mcp_free_search/mcp_fetch_webpage 与提示词按实际工具名替换（c1），新增 5 项单测全过、全量 518 项仅基线 test_numeric 1 错误；真机验证宿主免费引擎开关/代理字段持久化、真实模型调用 free_search+fetch_webpage 成功、全部关闭时明确提示无可用搜索 API，以及 NO_PROXY 绕过；缓存 TTL 与三类代理 CRUD/MCP 独立代理策略记依赖宿主 R1/R2。",
+  "install": "通过网关 extensions.v2.install 在隔离宿主安装 ScienceDiscovery-0.9.245.zip；extensions.v2.query 确认两个成员均为 0.9.245 success。",
+  "cases": [
+    {
+      "id": "E2E-WEB-01",
+      "name": "联网搜索全配置与生效",
+      "result": "通过",
+      "evidence": "web_config_real.json：free_search_ddg_enabled 持久化 true→false 并恢复；web_real_chat.json：开启 DDG/Bing 后真实模型调用 free_search+fetch_webpage（enabled_denied=[]），抓取 python.org 返回 HTTP 200/页面标题并给出来源链接；全部关闭后模型 tool_search 无搜索工具，明确说明 DuckDuckGo/Bing 未启用、无可用网页搜索 API；search_fallback_check.json：宿主 run_free_search_structured 在 DDG/Jina 失败时回退 Bing、全部失败时抛出含各引擎原因的 RuntimeError、全部关闭报 all free search engines are disabled；Key 脱敏由宿主设置页对 *_key 使用 type=password 与 configured/not configured 展示（main-X0vdFwBe.js 源码）并核对 config 字段（仅验证宿主搜索/抓取能力与插件适配，不等价于 SD 自研搜索引擎/付费源/缓存实现；差异项见 parity）"
+    },
+    {
+      "id": "E2E-PROXY-01",
+      "name": "网络代理全配置与路由",
+      "result": "受限待宿主接口",
+      "evidence": "web_config_real.json proxy_toggle：free_search_proxy_url 设置/恢复成功；proxy_host_check.json：FREE_SEARCH_PROXY_URL 外部走代理、localhost/.huawei.com 由 NO_PROXY 绕过，全局 http(s)_proxy/NO_PROXY 路由正确；宿主 config.get 仅 1 个代理字段，无三类代理 CRUD/连通性测试/Web 与 MCP 独立代理策略（R2）"
+    }
+  ],
+  "checkpoints": [
+    {
+      "no": "01",
+      "title": "原版盘点与能力对照",
+      "result": "通过",
+      "evidence": "design/web_search_features.{md,json}（23 项）；design/web_search_parity.{md,json}（等价 10/不适用 6/依赖宿主 2/可直接补齐 5）",
+      "note": "方案口径：直接使用宿主能力"
+    },
+    {
+      "no": "02",
+      "title": "插件放行宿主搜索/抓取工具与提示词适配（c1）",
+      "result": "通过",
+      "evidence": "验收日志/c1-宿主联网工具接入-改动前.log（11 failures）、-改动后.log（5 tests OK）、-全量.log（518 tests，仅基线 test_numeric 失败）；tests/test_web_search_host.py",
+      "note": "ALLOWED 含 free_search/mcp_free_search/fetch_webpage/mcp_fetch_webpage，仍拒绝 paid_search；workspace 提示词按实际工具名替换"
+    },
+    {
+      "no": "03",
+      "title": "宿主免费引擎开关与密钥字段配置",
+      "result": "通过",
+      "evidence": "web_config_real.json config_before/toggle_on/toggle_restore：free_search_ddg_enabled 持久化并恢复 false；配置含 jina/bocha/perplexity/serper key 字段（当前均空）；宿主前端凭证弹窗对 *_key 使用 type=password（main-X0vdFwBe.js）",
+      "note": "free_search_bing_enabled 同样可设置/恢复为 false"
+    },
+    {
+      "no": "04",
+      "title": "开启搜索后的真实检索与抓取",
+      "result": "通过",
+      "evidence": "web_real_chat.json search_enabled_turn：模型工具调用含 free_search、fetch_webpage，最终回答给出 https://www.python.org/ 并说明 HTTP 200/页面标题；enabled_calls 记录具体调用参数；enabled_denied=[]",
+      "note": "插件工具检查未拦截宿主工具"
+    },
+    {
+      "no": "05",
+      "title": "全部搜索关闭时的边界提示",
+      "result": "通过",
+      "evidence": "web_real_chat.json search_disabled_turn：模型先 tool_search 未发现搜索工具，仅用 fetch_webpage 读取页面，并明确说明 DuckDuckGo/Bing 未启用、无可用网页搜索 API",
+      "note": "未伪造搜索结果"
+    },
+    {
+      "no": "06",
+      "title": "搜索引擎失败回退（真实故障注入）",
+      "result": "通过",
+      "evidence": "search_fallback_check.json（DDG/Jina 失败→回退 Bing 成功；全失败抛错列出 duckduckgo/duckduckgo-jina/bing 原因；全关闭抛 all free search engines are disabled）；web_real_chat.json search_disabled_turn 模型明确无搜索 API；宿主源码 search_tools.py:302-360、mcp_toolkits.py:72-78",
+      "note": "失败回退与全部关闭提示已通过宿主模块契约与真机禁用对话验证"
+    },
+    {
+      "no": "07",
+      "title": "代理字段与 noProxy 绕过",
+      "result": "通过",
+      "evidence": "web_config_real.json proxy_toggle（free_search_proxy_url 设置 http://127.0.0.1:3128 后读取并恢复空）；proxy_host_check.json（外部不绕过、localhost/.huawei.com 绕过；全局代理对 example.org 后缀与 localhost 绕过）",
+      "note": "使用宿主 0.2.11.beta1 实际模块检查"
+    },
+    {
+      "no": "08",
+      "title": "三类代理 CRUD、连通性测试与 Web/MCP 独立代理策略",
+      "result": "等宿主开放接口",
+      "evidence": "design/D3_依赖WorkSwarm.md R2；config.get 仅 free_search_proxy_url；宿主前端无代理 CRUD/连通性测试；openjiuwen UrlUtils 仅环境变量全局代理",
+      "note": "E2E-PROXY-01 受限部分"
+    },
+    {
+      "no": "09",
+      "title": "搜索缓存 TTL 配置",
+      "result": "等宿主开放接口",
+      "evidence": "design/D3_依赖WorkSwarm.md R1；宿主 config.get 无搜索缓存字段、设置页无缓存 TTL",
+      "note": "原版 B2 项，插件不重复实现"
+    }
+  ],
+  "not_passed": [
+    {
+      "id": "R1",
+      "item": "搜索缓存 TTL 配置",
+      "reason": "等宿主开放接口：宿主 config.get/config 面板无搜索缓存字段",
+      "next": "请宿主提供搜索缓存 TTL 配置字段与设置项"
+    },
+    {
+      "id": "R2",
+      "item": "三类代理 CRUD/连通性/Web 与 MCP 独立代理策略",
+      "reason": "等宿主开放接口：宿主仅有 free_search_proxy_url 与环境变量级全局代理/NO_PROXY，无代理 CRUD/连通性 RPC 与 MCP 独立代理字段",
+      "next": "请宿主提供代理配置 CRUD、连通性测试及分模块代理策略接口"
+    }
+  ],
+  "appendix": [
+    "阶段 1 清单：接入记录/web-search/design/web_search_features.{md,json}（23 项）",
+    "阶段 2 对照（对齐审计后）：接入记录/web-search/design/web_search_parity.{md,json}（等价 4 / 不适用 12 / 依赖宿主 7；原将 SD 自研搜索实现与宿主能力混为等价/一致已纠正）",
+    "阶段 3/4：D1_分类定路与开发顺序.md、D2_开发方案.md、D3_依赖WorkSwarm.md（R1 缓存 TTL、R2 代理）",
+    "提交：9e30c5b c1 工具放行与提示词；52149f1 文档；a7989c1 版本 0.9.245",
+    "全量测试：518 项，唯一失败 test_workspace.Workspace.test_numeric（环境基线）",
+    "真机证据：reports/真机证据-20261222/web_config_real.json、web_real_chat.json、proxy_host_check.json",
+    "对齐审计说明：方案明确直接使用 WorkSwarm 搜索/抓取能力，不移植 SD 自研搜索引擎/缓存/付费源/URL 防护实现；E2E-WEB-01 通过仅证明宿主 free_search/fetch_webpage 核心能力、开关持久化、Key 脱敏、全部关闭提示与失败回退；不代表 SD 搜索引擎/付费源/并发竞速/设置校验等价。插件 tests/test_web_search_host.py 为插件自测，未运行 SD 原版测试；宿主搜索行为由外部脚本与真机验证。"
+  ],
+  "screenshot_note": "验证截图已生成并保存到 接入记录/<特性>/验收截图/20261222-真机验证/；HTML 报告已内嵌图片，可单独打开。界面会话/设置截图来自隔离宿主真实 WebUI（Chromium），阅读器/回放截图来自打包 ZIP 内置页面离线 Chromium 检查。",
+  "screenshots": [
+    {
+      "no": "01",
+      "title": "宿主搜索免费引擎开关与密钥配置",
+      "file": "../验收截图/20261222-真机验证/01-搜索免费引擎开关与密钥配置.png",
+      "note": "设置→智能体→网页搜索：DuckDuckGo/Bing 开关开启（截图前通过 config.set 持久化），Jina/博查/Perplexity/Serper API 密钥配置项"
+    },
+    {
+      "no": "02",
+      "title": "密钥输入密码脱敏",
+      "file": "../验收截图/20261222-真机验证/02-密钥输入密码脱敏.png",
+      "note": "Jina API 密钥配置弹窗使用 password 输入（密码圆点显示），不显示明文"
+    },
+    {
+      "no": "03",
+      "title": "真实检索与抓取结果",
+      "file": "../验收截图/20261222-真机验证/03-真实检索与抓取结果.png",
+      "note": "开启 DDG/Bing 后真实会话调用 free_search + fetch_webpage，返回 python.org 官网链接与页面标题"
+    },
+    {
+      "no": "04",
+      "title": "全部搜索关闭时的提示",
+      "file": "../验收截图/20261222-真机验证/04-全部关闭时无搜索API提示.png",
+      "note": "DDG/Bing 全部关闭后模型明确说明无可用网页搜索 API，未伪造检索结果"
+    }
+  ]
+}

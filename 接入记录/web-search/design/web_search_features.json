@@ -1,0 +1,171 @@
+{
+  "upstream": {
+    "repo": "openJiuwen-ai/sciencediscovery",
+    "commit": "3847d728a"
+  },
+  "feature": "联网搜索",
+  "total": 23,
+  "items": [
+    {
+      "id": "A1",
+      "group": "A",
+      "description": "产品 web_search/web_fetch 工具注册与工作区接入",
+      "source": "packages/data-source/src/web/workspace-tools.ts:export function createWebWorkspaceTools",
+      "upstream_test": "packages/data-source/src/broker.test.ts::"
+    },
+    {
+      "id": "A2",
+      "group": "A",
+      "description": "免费搜索引擎类型、顺序、并发集合与兜底集合",
+      "source": "packages/schema/src/web.ts:export const FREE_SEARCH_RACE",
+      "upstream_test": "packages/schema/src/evolve-budget.test.ts::"
+    },
+    {
+      "id": "A3",
+      "group": "A",
+      "description": "Keenable 免密钥搜索适配（X-Keenable-Title、结果映射）",
+      "source": "packages/data-source/src/web/native/free-engines.ts:export async function searchKeenable",
+      "upstream_test": "packages/data-source/src/web/native/providers.test.ts::"
+    },
+    {
+      "id": "A4",
+      "group": "A",
+      "description": "DuckDuckGo 搜索及 Jina 中转",
+      "source": "packages/data-source/src/web/native/free-engines.ts:duckduckgo_jina_search_template",
+      "upstream_test": "packages/data-source/src/web/native/providers.test.ts::"
+    },
+    {
+      "id": "A5",
+      "group": "A",
+      "description": "Bing 兜底搜索",
+      "source": "packages/data-source/src/web/native/free-engines.ts:bing.",
+      "upstream_test": "packages/data-source/src/web/native/providers.test.ts::"
+    },
+    {
+      "id": "A6",
+      "group": "A",
+      "description": "免费引擎并发竞速：先成功者胜出并取消另一路",
+      "source": "packages/data-source/src/web/broker.ts:Promise.race(pending.values())",
+      "upstream_test": "packages/data-source/src/broker.test.ts::"
+    },
+    {
+      "id": "A7",
+      "group": "A",
+      "description": "Keenable 429 冷却：按 resets_at 跳过",
+      "source": "packages/data-source/src/web/broker.ts:keenableCooldownUntil",
+      "upstream_test": "packages/data-source/src/broker.test.ts::"
+    },
+    {
+      "id": "A8",
+      "group": "A",
+      "description": "付费搜索供应商（Perplexity/Bocha/Serper/Jina/DeepSeek）",
+      "source": "packages/schema/src/web.ts:PaidSearchProvider",
+      "upstream_test": "packages/data-source/src/web/native/providers.test.ts::"
+    },
+    {
+      "id": "A9",
+      "group": "A",
+      "description": "Web 结果缓存键与缓存类",
+      "source": "packages/data-source/src/web/cache.ts:export class WebCache",
+      "upstream_test": "packages/data-source/src/cache.test.ts::"
+    },
+    {
+      "id": "A10",
+      "group": "A",
+      "description": "URL 公网校验与 SSRF 防护",
+      "source": "packages/data-source/src/web/native/url-guard.ts:export async function assertPublicUrl",
+      "upstream_test": "packages/data-source/src/web/native/provider-contract.test.ts::"
+    },
+    {
+      "id": "A11",
+      "group": "A",
+      "description": "页面抓取与正文提取",
+      "source": "packages/data-source/src/web/native/fetch.ts:export async function fetchJina",
+      "upstream_test": "packages/data-source/src/web/native/provider-contract.test.ts::"
+    },
+    {
+      "id": "B1",
+      "group": "B",
+      "description": "设置页免费引擎开关与隐私说明",
+      "source": "apps/desktop/src/views/settings/WebSearchSettings.tsx:settings.freeSearchEngines",
+      "upstream_test": "services/api/src/web-settings-api.test.ts::"
+    },
+    {
+      "id": "B2",
+      "group": "B",
+      "description": "设置页缓存时间配置",
+      "source": "apps/desktop/src/views/settings/WebSearchSettings.tsx:cacheHeading",
+      "upstream_test": "services/api/src/web-settings-api.test.ts::"
+    },
+    {
+      "id": "B3",
+      "group": "B",
+      "description": "代理配置入口（原版已移出页面的说明）",
+      "source": "apps/desktop/src/views/settings/WebSearchSettings.tsx:proxyMoved",
+      "upstream_test": "services/api/src/configuration/web-adapter.integration.test.ts::"
+    },
+    {
+      "id": "B4",
+      "group": "B",
+      "description": "Web 配置适配器：字段、读取、补丁与校验",
+      "source": "services/api/src/configuration/web-adapter.ts:export function webConfigurationFields",
+      "upstream_test": "services/api/src/configuration/web-adapter.integration.test.ts::"
+    },
+    {
+      "id": "B5",
+      "group": "B",
+      "description": "设置 API 校验：未知引擎/字段返回 400",
+      "source": "services/api/src/web-settings-api.test.ts:unknown free search engine",
+      "upstream_test": "services/api/src/web-settings-api.test.ts::"
+    },
+    {
+      "id": "C1",
+      "group": "C",
+      "description": "JiuwenSwarm 后端隐藏宿主自带网页工具",
+      "source": "services/api/src/agent-run/jiuwenswarm-agent.ts:hiddenJiuwenSwarmTools",
+      "upstream_test": "services/api/src/agent-run/jiuwenswarm-agent.test.ts::"
+    },
+    {
+      "id": "C2",
+      "group": "C",
+      "description": "提示词改用产品 web_search/web_fetch 并忽略宿主推荐",
+      "source": "services/api/src/agent-run/jiuwenswarm-agent.ts:ScienceDiscovery's `web_search` and `web_fetch` tools",
+      "upstream_test": "services/api/src/agent-run/jiuwenswarm-agent.test.ts::"
+    },
+    {
+      "id": "C3",
+      "group": "C",
+      "description": "联网权限关闭的会话不暴露搜索/抓取工具",
+      "source": "services/api/src/agent-run/jiuwenswarm-agent.ts:a run without web_search or web_fetch",
+      "upstream_test": "services/api/src/agent-run/jiuwenswarm-agent.test.ts::"
+    },
+    {
+      "id": "C4",
+      "group": "C",
+      "description": "产品工具名与宿主工具名映射表",
+      "source": "services/api/src/agent-run/jiuwenswarm-agent.ts:export const JIUWENSWARM_WEB_TOOLS",
+      "upstream_test": "services/api/src/agent-run/jiuwenswarm-agent.test.ts::"
+    },
+    {
+      "id": "D1",
+      "group": "D",
+      "description": "原版搜索引擎适配测试",
+      "source": "packages/data-source/src/web/native/providers.test.ts:test(",
+      "upstream_test": "packages/data-source/src/web/native/providers.test.ts::"
+    },
+    {
+      "id": "D2",
+      "group": "D",
+      "description": "原版供应商契约测试",
+      "source": "packages/data-source/src/web/native/provider-contract.test.ts:test(",
+      "upstream_test": "packages/data-source/src/web/native/provider-contract.test.ts::"
+    },
+    {
+      "id": "D3",
+      "group": "D",
+      "description": "原版设置 API 测试",
+      "source": "services/api/src/web-settings-api.test.ts:test(",
+      "upstream_test": "services/api/src/web-settings-api.test.ts::"
+    }
+  ]
+}

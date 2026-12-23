@@ -55,14 +55,22 @@ def host_body(text):
     return text
 
 
+SEARCH_TOOLS = ("web_search", "free_search", "mcp_free_search")
+READER_TOOLS = ("web_fetch", "fetch_webpage", "mcp_fetch_webpage")
+
+
 def workspace(tools):
     tools = set(tools)
-    reader = next(
-        (name for name in ("web_fetch", "fetch_webpage") if name in tools), None
-    )
-    if reader and "web_search" in tools:
-        return SOURCE["web"].replace("web_fetch", reader)
-    return BASE + " 网页检索摘要只作线索，未取回正文时不得声称已阅读全文。"
+    search = next((name for name in SEARCH_TOOLS if name in tools), None)
+    reader = next((name for name in READER_TOOLS if name in tools), None)
+    if search and reader:
+        text = SOURCE["web"]
+        if search != "web_search":
+            text = text.replace("web_search", search)
+        if reader != "web_fetch":
+            text = text.replace("web_fetch", reader)
+        return text
+    return BASE + " 网页检索摘要只作线索，未取回正文时不得声称已阅读全文。当前没有可用的联网搜索或网页抓取工具，不得声称已检索网页或读取网页。"
 
 
 def tree_instructions(state):
