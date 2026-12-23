@@ -59,6 +59,15 @@ class Entry(unittest.TestCase):
         self.assertRaises(sd.CheckFailed,self.release,174)
         self.assertEqual(entry.read_text(),"local")
 
+    def test_previous_release_entry_is_replaced_on_upgrade(self):
+        entry = self.release(173)
+        previous = entry.read_bytes() + b"\n# previous release\n"
+        entry.write_bytes(previous)
+        new = self.release(174)
+        self.assertEqual(new, entry)
+        self.assertNotEqual(entry.read_bytes(), previous)
+        self.assertTrue(entry.read_bytes().endswith(self.source))
+
 
 class Routing(unittest.IsolatedAsyncioTestCase):
     async def test_existing_job_stays_with_its_worker(self):
@@ -86,3 +95,51 @@ class Routing(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(calls,[("old","evolve_run"),("new","engine_status"),("old","task_step")])
             finally:
                 await pool.close()
+
+
+class ServiceEnvironment(unittest.TestCase):
+    def test_service_env_forwards_public_proxy_and_tls_only(self):
+        source = {
+            "SSL_CERT_FILE": "/etc/ssl/ca.pem",
+            "HTTPS_PROXY": "http://proxy.internal:8080",
+            "HTTP_PROXY": "http://proxy.internal:8080",
+            "NO_PROXY": ".internal,localhost",
+            "PATH": "/usr/bin",
+            "CALC_HOME": "/tmp/home",
+        }
+        self.assertEqual(
+            mcp_entry.service_env(source, False),
+            {
+                "SSL_CERT_FILE": "/etc/ssl/ca.pem",
+                "HTTPS_PROXY": "http://proxy.internal:8080",
+                "HTTP_PROXY": "http://proxy.internal:8080",
+                "NO_PROXY": ".internal,localhost",
+            },
+        )
+
+    def test_service_env_drops_credentialed_proxy_values(self):
+        source = {
+            "HTTPS_PROXY": "http://user:secret@proxy.internal:8080",
+            "HTTP_PROXY": "http://user:secret@proxy.internal:8080",
+            "NO_PROXY": "localhost",
+        }
+        self.assertEqual(mcp_entry.service_env(source, False), {"NO_PROXY": "localhost"})
+        self.assertEqual(
+            mcp_entry.service_env({"HTTPS_PROXY": "http://proxy?token=abc"}, False), {}
+        )
+
+    def test_service_env_runtime_server_never_forwards_proxy(self):
+        source = {
+            "SSL_CERT_FILE": "/etc/ssl/ca.pem",
+            "HTTPS_PROXY": "http://proxy.internal:8080",
+            "NO_PROXY": "localhost",
+        }
+        self.assertEqual(mcp_entry.service_env(source, True), {})
+
+    def test_service_env_does_not_forward_api_keys(self):
+        source = {
+            "DEEPSEEK_API_KEY": "sk-" + "a" * 32,
+            "SCIENCE_AGENT_LLM_WIKI_TOKEN": "secret-token",
+            "SSL_CERT_FILE": "/etc/ssl/ca.pem",
+        }
+        self.assertEqual(mcp_entry.service_env(source, False), {"SSL_CERT_FILE": "/etc/ssl/ca.pem"})

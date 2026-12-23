@@ -9,7 +9,7 @@ from package.plugins.research.literature import server
 class LiteratureRegistry(unittest.IsolatedAsyncioTestCase):
     async def test_names_and_extended_parameters(self):
         def schemas(tools):
-            return {t.name: t.inputSchema["properties"] for t in tools}
+            return {t.name.replace("-", "_"): t.inputSchema["properties"] for t in tools}
 
         source = schemas(await sources_server.SERVER.list_tools())
         aggregate = schemas(await server.SERVER.list_tools())
@@ -20,6 +20,8 @@ class LiteratureRegistry(unittest.IsolatedAsyncioTestCase):
         for name in ("arxiv_search", "pubmed_search", "europe_pmc_search"):
             self.assertTrue({"from_date", "to_date"} <= source[name].keys())
         self.assertIn("identifier", source["arxiv_get_paper"])
+        names = {t.name for t in await sources_server.SERVER.list_tools()}
+        self.assertTrue({"europe-pmc_search", "europe-pmc_prepare_paper_download"} <= names)
         self.assertIn("arxivid", aggregate["search"]["source"]["enum"])
 
     async def test_unrestarted_host_is_visible(self):
