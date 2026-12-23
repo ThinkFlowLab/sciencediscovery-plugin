@@ -3924,6 +3924,7 @@ class Research:
                     or declared_versions(state, req.instance_key)
                     or artifacts.for_reply(state, req.instance_key)
                     or req.instance_key in state.get("outputs", {})
+                    or sd_runner.load_records(req.session_id)
                 ):
                     await ops.ui.render(
                         UiRenderInput(
