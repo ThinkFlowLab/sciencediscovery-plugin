@@ -488,7 +488,7 @@ async def literature(ops, turn, state, args):
     branch = state["branches"][ix]
     saved = False
     try:
-        snap = await recovery.get(ops, STATE)
+        snap = await recovery.snapshot_or_get(ops, turn, STATE)
         latest = unpack(snap)
         if source == "host" and latest.get("mcp") != permission:
             return failure("授权已经变更，本次未采用返回的题录。")
@@ -667,7 +667,7 @@ async def invoke(host, ops, name, args):
         from . import report_refs
 
         return report_refs.material(turn)
-    snap = await recovery.get(ops, STATE)
+    snap = await recovery.snapshot_or_get(ops, turn, STATE)
     s = unpack(snap)
     d = s.get("design")
     if name == "search_literature":
