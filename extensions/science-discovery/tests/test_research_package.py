@@ -207,6 +207,58 @@ class PackageTests(unittest.TestCase):
         j["files"]["project.json"] = j["files"].pop("会话实验草案")
         self.assertIsNone(evidence.reproduction(self.state, v))
 
+    def test_producer_version_follows_manifest(self):
+        manifest = json.loads(
+            (Path(__file__).resolve().parents[1] / "package/plugins/research/manifest.json")
+            .read_text(encoding="utf-8")
+        )["package"]["version"]
+        raw = evidence.archive(self.state, "producer")
+        with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+            producer = json.load(archive.extractfile("manifest.json"))["producer"]
+        self.assertEqual(producer["version"], manifest)
+        self.assertEqual(producer["pluginVersion"], manifest)
+        self.assertEqual(producer["product"], "ScienceDiscovery")
+        self.assertEqual(producer["plugin"], "science.discovery.native")
+        self.assertEqual(evidence.PACKAGE_VERSION, manifest)
+
+    def test_metadata_limit_matches_original(self):
+        self.assertEqual(evidence.MAX_METADATA_BYTES, 64 * 1024 * 1024)
+        self.assertEqual(evidence.MAX_ENTRIES, 100_000)
+
+    def test_archive_refuses_oversized_metadata_and_entries(self):
+        from unittest.mock import patch
+
+        raw = evidence.archive(self.state, "limits")
+        with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+            files = archive.getnames()
+        self.assertGreater(len(files), 2)
+        with patch.object(evidence, "MAX_METADATA_BYTES", 4):
+            with self.assertRaisesRegex(ValueError, "records.json larger than"):
+                evidence.archive(self.state, "limits")
+        with patch.object(evidence, "MAX_ENTRIES", 2):
+            with self.assertRaisesRegex(ValueError, "exceeds the entry limit"):
+                evidence.archive(self.state, "limits")
+
+    def test_archive_is_deterministic_with_fixed_created_at(self):
+        first = evidence.archive(
+            self.state, "deterministic", created_at="2026-01-01T00:00:00+00:00"
+        )
+        second = evidence.archive(
+            self.state, "deterministic", created_at="2026-01-01T00:00:00+00:00"
+        )
+        self.assertEqual(first, second)
+        with tarfile.open(fileobj=io.BytesIO(first)) as archive:
+            manifest = json.load(archive.extractfile("manifest.json"))
+        self.assertEqual(manifest["createdAt"], "2026-01-01T00:00:00+00:00")
+
+    def test_archive_default_created_at_is_current(self):
+        raw = evidence.archive(self.state, "default-time")
+        with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+            manifest = json.load(archive.extractfile("manifest.json"))
+        self.assertRegex(
+            manifest["createdAt"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$"
+        )
+
 
 class ProjectPackage(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
