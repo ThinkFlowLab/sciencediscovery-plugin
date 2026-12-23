@@ -3203,7 +3203,23 @@ def _reviewer_body(result, compact=False):
     notes = result.get("notChecked") or []
     disclaimer = "仅依据冻结版本与已捕获证据，未访问外部资料或重新计算。"
     if notes:
-        disclaimer += "未检查：" + "、".join(str(x) for x in notes) + "。"
+        labels = {"claim_support": "主张支持", "citation_identity": "引用身份",
+                  "computation": "数值复算"}
+        rendered = []
+        for note in notes:
+            if isinstance(note, dict):
+                name = labels.get(note.get("check"), str(note.get("check") or "未检查"))
+                reason = str(note.get("reason") or "")
+                rendered.append(name + ("（" + reason + "）" if reason else ""))
+            elif note:
+                rendered.append(str(note))
+        if rendered:
+            disclaimer += "未检查：" + "、".join(rendered) + "。"
+    completion = result.get("completeness")
+    if isinstance(completion, dict):
+        status = {"complete": "完整", "incomplete": "不完整"}.get(
+            completion.get("status"), "未确认（宿主未提供任务交付物要求）")
+        disclaimer += "交付完整性：" + status + "。"
     items.append(muted(disclaimer))
     return items
 
@@ -4502,6 +4518,8 @@ class Research:
                         fresh, version, result.get("level") or "quick",
                         result.get("id"), status=result.get("status"),
                         error=result.get("error") or None, now=result.get("finishedAt"),
+                        reviews=[result] if result.get("status") == "completed" else None,
+                        session_id=self.sid(ops)[1],
                     )
             try:
                 await recovery.put(ops, STATE, fresh, expected_version=snap.version)
@@ -4532,12 +4550,14 @@ class Research:
                 continue
         return admitted
 
-    async def finish_review_task(self, ops, task_id, status, result_id, error):
+    async def finish_review_task(self, ops, task_id, status, result_id, error,
+                                 reviews=None):
         for _ in range(4):
             snap = await recovery.get(ops, STATE)
             fresh = unpack(snap)
             review_queue.finish_task(
-                fresh, task_id, status, resultId=result_id, error=error)
+                fresh, task_id, status, resultId=result_id, error=error,
+                reviews=reviews, session_id=self.sid(ops)[1])
             try:
                 await recovery.put(ops, STATE, fresh, expected_version=snap.version)
                 return True
@@ -4581,6 +4601,7 @@ class Research:
                     continue
                 self.review_queue_running.add(task["id"])
                 status, result_id, error = "completed", None, None
+                completed_reviews = []
                 try:
                     for target in list(task.get("versions") or []):
                         fresh = unpack(await recovery.get(ops, STATE))
@@ -4591,7 +4612,8 @@ class Research:
                             continue
                         await self.run_reviewer(
                             ops, fresh, version, task["reviewLevel"],
-                            RenderTarget(sid[1], PANEL, PKG, "notebook"), track=False)
+                            RenderTarget(sid[1], PANEL, PKG, "notebook"), track=False,
+                            checkpoint_id=task.get("checkpointMessageId"))
                         after = unpack(await recovery.get(ops, STATE))
                         checked = reviewer.find_version(
                             after, target["versionId"], target["sha"][:16])
@@ -4603,8 +4625,11 @@ class Research:
                             status, error = "cancelled", outcome.get("error")
                         elif outcome.get("status") != "completed" and status == "completed":
                             status = "failed"
+                        elif outcome.get("status") == "completed":
+                            completed_reviews.append(outcome)
                     await self.finish_review_task(
-                        ops, task["id"], status, result_id, error)
+                        ops, task["id"], status, result_id, error,
+                        reviews=completed_reviews if status == "completed" else None)
                     ran += 1
                 finally:
                     self.review_queue_running.discard(task["id"])
@@ -4612,7 +4637,8 @@ class Research:
         finally:
             self.review_draining.discard(sid)
 
-    async def run_reviewer(self, ops, state, version, level, target, *, track=True):
+    async def run_reviewer(self, ops, state, version, level, target, *, track=True,
+                           checkpoint_id=None):
         sid = self.sid(ops)
         busy_key = (sid, version["id"], version["sha"])
         if busy_key in self.reviewer_busy:
@@ -4626,7 +4652,9 @@ class Research:
             try:
                 model_name = await assist.session_model(ops)
             except Exception as exc:
-                job = reviewer.failed_job(version, level, reviewer.error_text(exc))
+                job = reviewer.failed_job(
+                    version, level, reviewer.error_text(exc),
+                    checkpoint_id=checkpoint_id, session_id=sid[1])
                 await self.commit_reviewer(ops, None, job, track=track)
                 await self.render_targets(ops, targets)
                 return True
@@ -4638,10 +4666,13 @@ class Research:
             if not current or reviewer.validate(current):
                 return False
             try:
-                job = reviewer.start_job(fresh, current, level, model_name)
+                job = reviewer.start_job(
+                    fresh, current, level, model_name,
+                    checkpoint_id=checkpoint_id, session_id=sid[1])
             except Exception as exc:
                 job = reviewer.failed_job(
-                    current, level, reviewer.error_text(exc), model_name
+                    current, level, reviewer.error_text(exc), model_name,
+                    checkpoint_id=checkpoint_id, session_id=sid[1],
                 )
                 reviewer.save_result(
                     fresh, current["id"], current["sha"], None, job

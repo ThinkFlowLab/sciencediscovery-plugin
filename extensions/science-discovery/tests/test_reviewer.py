@@ -110,12 +110,16 @@ class Reviewer(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(parsed["decision"], "REVISE_AND_RETRY")
         self.assertEqual(len(parsed["findings"]), 2)
         self.assertEqual(parsed["findings"][1]["severity"], "medium")
-        self.assertEqual(parsed["notChecked"], ["实验复算"])
+        gaps = {gap["check"]: gap["reason"] for gap in parsed["notChecked"]}
+        self.assertEqual(gaps["computation"], "实验复算")
+        self.assertIn("claim_support", gaps)
+        self.assertIn("reason", parsed["notChecked"][0])
         payload = {"decision": "ACCEPT_AND_PROCEED", "summary": "通过",
                    "findings": [{"issue": str(i)} for i in range(9)]}
         capped = reviewer.parse(json.dumps(payload), "quick")
         self.assertEqual(len(capped["findings"]), 4)
-        self.assertIn("外部事实核验", capped["notChecked"])
+        self.assertIn("claim_support", {gap["check"] for gap in capped["notChecked"]})
+        self.assertIn("computation", {gap["check"] for gap in capped["notChecked"]})
         with self.assertRaises(reviewer.ReviewError):
             reviewer.parse("not json", "quick")
         with self.assertRaises(reviewer.ReviewError):

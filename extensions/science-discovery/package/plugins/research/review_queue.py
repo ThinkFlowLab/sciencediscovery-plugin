@@ -218,7 +218,94 @@ def start_task(state, task_id, now=None):
     return task
 
 
-def finish_task(state, task_id, status, *, resultId=None, error=None, now=None):
+def _finding_for(finding):
+    if not isinstance(finding, dict):
+        return None
+    severity = str(finding.get("severity") or "warning").lower()
+    message = str(finding.get("message") or finding.get("issue") or "").strip()
+    if not message:
+        return None
+    return {
+        "code": str(finding.get("code") or "REVIEW_FINDING"),
+        "evidenceRefs": [str(x) for x in (finding.get("evidenceRefs") or [])][:8],
+        "message": message[:500],
+        "severity": "critical" if severity in ("high", "critical") else "warning",
+    }
+
+
+def feedback_for(task, reviews, session_id="", now=None):
+    """Build SD ReviewFeedback from completed ArtifactReviewRun results."""
+    now = time.time() if now is None else float(now)
+    reviews = [r for r in (reviews or []) if isinstance(r, dict)]
+    findings = []
+    for review in reviews:
+        for item in review.get("findings") or []:
+            normalized = _finding_for(item)
+            if normalized:
+                findings.append(normalized)
+    critical = sum(1 for f in findings if f["severity"] == "critical")
+    warning = sum(1 for f in findings if f["severity"] == "warning")
+    inconclusive = sum(1 for r in reviews if r.get("smartStatus") == "inconclusive")
+    version_ids = []
+    for target in task.get("versions") or []:
+        if isinstance(target, dict) and target.get("versionId") is not None:
+            ident = "version-" + str(target["versionId"])
+            if ident not in version_ids:
+                version_ids.append(ident)
+    review_ids = [str(r["id"]) for r in reviews if r.get("id")]
+    payload = json.dumps({
+        "artifactVersionIds": version_ids,
+        "policy": "record",
+        "reviewIds": review_ids,
+    }, sort_keys=True, ensure_ascii=False)
+    return {
+        "artifactVersionIds": version_ids,
+        "createdAt": reviewer_iso(now),
+        "feedbackFingerprint": lab.digest(payload),
+        "id": str(uuid.uuid4()),
+        "findings": findings[:12],
+        "policy": "record",
+        "reviewIds": review_ids,
+        "sessionId": session_id,
+        "status": "ready",
+        "summary": {"critical": critical, "inconclusive": inconclusive,
+                    "warning": warning},
+        "taskId": task.get("id"),
+    }
+
+
+def reviewer_iso(ts):
+    from .reviewer import iso_time
+    return iso_time(ts)
+
+
+def attach_feedback(state, task, reviews, session_id="", now=None):
+    """Persist durable feedback + checkpoint text on the session state."""
+    from . import reviewer
+
+    now = time.time() if now is None else float(now)
+    if not isinstance(task, dict):
+        return None
+    reviews = [r for r in (reviews or []) if isinstance(r, dict)]
+    task["checkpointMessageId"] = task.get("checkpointMessageId") or uuid.uuid4().hex
+    task["checkpointStatus"] = "completed"
+    task["checkpointPublishedAt"] = task.get("checkpointPublishedAt") or reviewer_iso(now)
+    task["checkpointUpdatedAt"] = reviewer_iso(now)
+    task["checkpointContent"] = reviewer.checkpoint_content(reviews)
+    feedback = feedback_for(task, reviews, session_id=session_id, now=now)
+    items = state.setdefault("review_feedback", [])
+    if not isinstance(items, list):
+        items = state["review_feedback"] = []
+    if not any(isinstance(x, dict) and x.get("feedbackFingerprint") == feedback["feedbackFingerprint"]
+               and x.get("taskId") == feedback["taskId"] for x in items):
+        items.append(feedback)
+        del items[:-50]
+    task["feedbackId"] = feedback["id"]
+    return feedback
+
+
+def finish_task(state, task_id, status, *, resultId=None, error=None, reviews=None,
+                session_id="", now=None):
     now = time.time() if now is None else float(now)
     task = task_by_id(state, task_id)
     if not task:
@@ -232,6 +319,13 @@ def finish_task(state, task_id, status, *, resultId=None, error=None, now=None):
         task["reviewIds"] = ids
     if error:
         task["error"] = error
+    if status == "completed" and reviews is not None:
+        attach_feedback(state, task, reviews, session_id=session_id, now=now)
+    elif status in ("failed", "cancelled"):
+        from . import reviewer
+        task["checkpointStatus"] = "failed" if status == "failed" else "cancelled"
+        task["checkpointUpdatedAt"] = reviewer.iso_time(now)
+        task["checkpointContent"] = reviewer.checkpoint_content([], error or status)
     return task
 
 
@@ -321,7 +415,7 @@ def current_version(state, target):
 
 
 def record_manual_review(state, version, level, job_id, *, status="completed",
-                         error=None, now=None):
+                         error=None, now=None, reviews=None, session_id=""):
     """Persist one manual reviewer result in the durable task queue."""
     now = time.time() if now is None else float(now)
     task = _new_task("manual", level, None, now, now, [_target(version)])
@@ -329,6 +423,13 @@ def record_manual_review(state, version, level, job_id, *, status="completed",
                 reviewIds=[job_id] if job_id else [])
     if error:
         task["error"] = error
+    if status == "completed" and reviews is not None:
+        attach_feedback(state, task, reviews, session_id=session_id, now=now)
+    elif status in ("failed", "cancelled"):
+        from . import reviewer
+        task["checkpointStatus"] = "failed" if status == "failed" else "cancelled"
+        task["checkpointContent"] = reviewer.checkpoint_content([], error or status)
+        task["checkpointUpdatedAt"] = reviewer.iso_time(now)
     tasks(state).append(task)
     _trim(state)
     return task

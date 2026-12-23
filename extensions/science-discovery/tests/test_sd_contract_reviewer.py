@@ -5,7 +5,7 @@ quiet/cooldown/coalescing/manual-latest queue rules and Quick evidence gaps.
 The full SD Reviewer Specialist subagent/evidence gateways remain host-blocked
 (see design/reviewer_parity.md).
 """
-import os, sys, unittest
+import json, os, sys, unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -112,8 +112,8 @@ class SDQuickEvidenceContract(unittest.TestCase):
         review_data = quick_review.check(task, "report.md", text, set())["review"]
         self.assertTrue(review_data["findings"])
         self.assertEqual(review_data["artifactVersionId"], "version-1")
-        self.assertIn("claim_support", review_data["notChecked"])
-        self.assertIn("computation", review_data["notChecked"])
+        self.assertIn("claim_support", {x["check"] for x in review_data["notChecked"]})
+        self.assertIn("computation", {x["check"] for x in review_data["notChecked"]})
 
     def test_citation_syntax_passes_but_declares_no_source_content_read(self):
         text = "结果 [1]。\n\n[1] LeCun 2015."
@@ -123,7 +123,7 @@ class SDQuickEvidenceContract(unittest.TestCase):
         r = quick_review.check(task, "report.md", text, set())["review"]
         self.assertEqual(r["findings"], [])
         self.assertIn("citation", r["checks"])
-        self.assertIn("claim_support", r["notChecked"])
+        self.assertIn("claim_support", {x["check"] for x in r["notChecked"]})
 
     def test_quick_computation_check_and_runtime_result_fields(self):
         text = "响应率提升 10% [evidence1]。"
@@ -143,3 +143,100 @@ class SDQuickEvidenceContract(unittest.TestCase):
         task = review_queue.admit_manual(state, level="quick", now=1.0)
         self.assertTrue(task["checkpointMessageId"])
         self.assertEqual(task["feedbackPolicy"], "record")
+
+
+class SDArtifactReviewRunFields(unittest.TestCase):
+    def test_quick_result_declares_completeness_provenance_and_fingerprint(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        source = version(0, "source data", file="uploads/data.txt",
+                         source_mime="text/plain")
+        v = version(1, "结果提升 10% [sourcefile1]。",
+                    file_claims=[dict(text="10%", aliases=["sourcefile1"])],
+                    reference_schema=1,
+                    inputs=[dict(id=0, sha=source["sha"], sourcefile=True,
+                                 alias="sourcefile1")])
+        state = dict(active=0, versions=[source, v], branches=[dict(name="Q", notes=[])])
+        job = reviewer.start_job(state, v, "quick", "local", checkpoint_id="cp-1",
+                                 session_id="session-1")
+        self.assertEqual(job["checkpointId"], "cp-1")
+        self.assertEqual(job["sessionId"], "session-1")
+        async def invoke(messages):
+            return SimpleNamespace(finish_reason="stop", content=json.dumps({
+                "decision": "ACCEPT_AND_PROCEED", "summary": "ok", "findings": []}))
+        model = SimpleNamespace(invoke=invoke)
+        with patch.object(reviewer.assist, "configured_model", return_value=model):
+            result = asyncio.run(reviewer.run_model(state, v, "quick", "local", job))
+        self.assertEqual(result["checkpointId"], "cp-1")
+        self.assertEqual(result["sessionId"], "session-1")
+        self.assertEqual(result["reviewLevel"], "quick")
+        self.assertEqual(result["completeness"],
+                         {"required": [], "source": "none", "status": "unconfirmed"})
+        self.assertTrue(result["reviewFingerprint"])
+        self.assertTrue(result["provenanceRefs"])
+        self.assertEqual(result["reviewerSpecialistVersion"], reviewer.REVIEWER_VERSION_QUICK)
+        self.assertNotIn("smartStatus", result)
+        self.assertTrue(all(isinstance(g, dict) and g.get("reason")
+                            for g in result["notChecked"]))
+
+    def test_deep_degradation_and_citation_tasks_are_explicit(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        v = version(1, "结果 [evidence1]。", sources=["note A"],
+                    citations=[], file_claims=[dict(text="claim", aliases=["evidence1"])],
+                    reference_schema=1)
+        state = dict(active=0, versions=[v], branches=[dict(name="Q", notes=["note A"])])
+        job = reviewer.start_job(state, v, "deep", "local", checkpoint_id="cp-2")
+        async def invoke(messages):
+            return SimpleNamespace(finish_reason="stop", content=json.dumps({
+                "decision": "ACCEPT_AND_PROCEED", "summary": "ok", "findings": []}))
+        with patch.object(reviewer.assist, "configured_model",
+                          return_value=SimpleNamespace(invoke=invoke)):
+            result = asyncio.run(reviewer.run_model(state, v, "deep", "local", job))
+        self.assertEqual(result["smartStatus"], "inconclusive")
+        self.assertEqual(result["smartDetail"]["code"], "SMART_SEMANTIC_INCONCLUSIVE")
+        self.assertEqual(result["citationTasks"][0]["status"], "inconclusive")
+        self.assertEqual(result["citationTasks"][0]["attempts"], 0)
+
+    def test_completeness_evaluates_plugin_declared_deliverables(self):
+        empty = version(3, "", file="out/empty.txt")
+        state = dict(active=0, versions=[version(2, "data", file="out/data.txt"), empty],
+                     branches=[dict(name="Q", notes=[])])
+        v = version(1, "report", file="report.md",
+                    requiredDeliverables=["report.md", "out/data.txt", "out/missing.csv"])
+        state["versions"].append(v)
+        comp = reviewer.completeness(state, v)
+        self.assertEqual(comp["status"], "incomplete")
+        self.assertEqual(comp["source"], "brief")
+        self.assertEqual({x["path"]: x["state"] for x in comp["required"]},
+                         {"report.md": "present", "out/data.txt": "present",
+                          "out/missing.csv": "missing"})
+
+
+class SDCheckpointFeedbackContract(unittest.TestCase):
+    def test_finish_task_persists_checkpoint_content_and_read_only_feedback(self):
+        v = version(1, "report", file="report.md")
+        state = {"versions": [v]}
+        task = review_queue.admit_manual(state, level="quick", now=10.0)
+        result = {"id": "review-1", "artifactVersionId": "version-1",
+                  "artifactLogicalName": "report.md", "decision": "REVISE_AND_RETRY",
+                  "reviewLevel": "quick", "status": "completed",
+                  "findings": [{"severity": "high", "issue": "缺少对照"}],
+                  "notChecked": [{"check": "claim_support", "reason": "未读取来源"}],
+                  "completeness": {"required": [], "source": "none",
+                                   "status": "unconfirmed"}}
+        review_queue.finish_task(state, task["id"], "completed", resultId="review-1",
+                                 reviews=[result], session_id="session-1", now=20.0)
+        self.assertEqual(task["feedbackPolicy"], "record")
+        self.assertEqual(task["checkpointStatus"], "completed")
+        self.assertIn("REVISION_REQUIRED", task["checkpointContent"])
+        self.assertIn("Not checked: claim support", task["checkpointContent"])
+        feedback = state["review_feedback"][0]
+        self.assertEqual(feedback["policy"], "record")
+        self.assertEqual(feedback["taskId"], task["id"])
+        self.assertEqual(feedback["summary"], {"critical": 1, "inconclusive": 0,
+                                               "warning": 0})
+        self.assertEqual(feedback["findings"][0]["severity"], "critical")
+        self.assertEqual(feedback["status"], "ready")

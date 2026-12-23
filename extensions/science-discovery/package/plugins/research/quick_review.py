@@ -69,6 +69,56 @@ def scholarly_citations(text):
     return found
 
 
+GAP_CHECKS = ("claim_support", "citation_identity", "computation")
+
+
+def gap_reason(check, level="quick", checks=None):
+    if check == "claim_support":
+        if level == "deep":
+            return ("深度审查仅依据冻结版本与已提供证据，未读取外部资料确认主张支持。")
+        return ("快速审查仅解析引用格式与已捕获证据链路，未读取来源内容确认主张支持。"
+                "请运行深度审查核对主张与证据的对应关系。")
+    if check == "computation":
+        if checks and "computation" in checks:
+            return "未重新计算数值；仅检查数值主张是否关联可追溯证据。"
+        return "未执行数值复算，也未读取来源确认数值主张。"
+    if check == "citation_identity":
+        return "未核验文献题录身份的真实性。"
+    return "未执行该项检查。"
+
+
+def not_checked(notes=None, level="quick", checks=None):
+    """SD ArtifactReviewRun notChecked entries: [{check, reason}].
+
+    Accepts legacy human note strings from older model replies and keeps the
+    bounded SD check names. A Quick/Deep plugin review never reads a source to
+    confirm claims and never recomputes numbers, so those gaps are always
+    declared instead of letting an empty findings list read as a full pass.
+    """
+    entries = []
+
+    def add(check, reason):
+        if check not in GAP_CHECKS or not isinstance(reason, str) or not reason.strip():
+            return
+        if not any(item["check"] == check for item in entries):
+            entries.append({"check": check, "reason": reason.strip()})
+
+    for raw in notes if isinstance(notes, list) else []:
+        if isinstance(raw, dict):
+            add(raw.get("check"), raw.get("reason"))
+        elif isinstance(raw, str) and raw.strip():
+            text = raw.strip()
+            if any(key in text for key in ("数值", "复算", "计算", "computation")):
+                add("computation", text)
+            elif any(key in text for key in ("引用身份", "题录", "citation_identity")):
+                add("citation_identity", text)
+            else:
+                add("claim_support", text)
+    add("claim_support", gap_reason("claim_support", level, checks))
+    add("computation", gap_reason("computation", level, checks))
+    return entries
+
+
 def check(task, filename, body, resolved):
     """Inspect frozen bytes only. Never open links, execute content or infer factual accuracy."""
     if lab.digest(body) != task["artifactContentHash"]:
@@ -108,7 +158,7 @@ def check(task, filename, body, resolved):
                   artifactLogicalName=filename, artifactVersionId=task["artifactVersionId"],
                   artifactContentHash=task["artifactContentHash"], reviewLevel="quick",
                   checks=checks, findings=findings, decision=decision, status="completed",
-                  notChecked=["claim_support", "computation"], finishedAt=finished)
+                  notChecked=not_checked([], "quick", checks), finishedAt=finished)
     return dict(task=dict(task, status="completed", reviewIds=[review["id"]], finishedAt=finished),
                 review=review)
 

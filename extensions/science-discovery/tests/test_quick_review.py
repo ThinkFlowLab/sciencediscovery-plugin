@@ -42,8 +42,8 @@ class QuickReview(unittest.TestCase):
         self.assertTrue(report("A [1].")["findings"])
         review = report("10% [sourcefile1]", ["sourcefile1"])
         self.assertEqual(review["findings"], [])
-        self.assertIn("claim_support", review["notChecked"])
-        self.assertIn("computation", review["notChecked"])
+        self.assertIn("claim_support", {x["check"] for x in review["notChecked"]})
+        self.assertIn("computation", {x["check"] for x in review["notChecked"]})
         self.assertEqual(report("inline `[1]`")["decision"], "SKIPPED")
 
     def test_integrity_and_replay(self):
