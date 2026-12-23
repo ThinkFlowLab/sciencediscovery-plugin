@@ -6,6 +6,7 @@ from contextvars import ContextVar, copy_context
 from dataclasses import replace
 import time
 from . import assist, conversation, experiment, ideas, programs, setup_sd
+from .science_memory import SD_BUTTON_CHAIN_HOPS
 from openjiuwen.core.events.builtins.event_types.tool_register import ToolRegisterSpec
 from openjiuwen.core.foundation.tool import ToolCard
 
@@ -78,19 +79,24 @@ SPECS = {
         ["node_type", "node_id"],
     ),
     "get_chain": (
-        "Read a short directed chain around one memory-graph node. kind=supports follows supporting evidence "
-        "and claims; artifact follows version inputs/dependencies; task follows research task/branch links; "
-        "upstream traces provenance to the ResearchGoal. Returns {nodes, edges, chain, broken, truncated}.",
+        "Read a short directed chain around one memory-graph node. SD button kinds "
+        "(viewGoal, viewContainingArtifact, viewCitingEvidenceForClaim, viewCitedPaper, ...) "
+        "use the SD all-or-nothing button walk; kind=supports/artifact/task/upstream keep the "
+        "plugin provenance shortcuts. Returns {nodes, edges, total, truncated} for button kinds "
+        "or {nodes, edges, chain, broken, truncated} for plugin kinds.",
         {"node_id": string(160),
-         "kind": {"type": "string", "enum": ["supports", "artifact", "task", "upstream"]},
+         "kind": {"type": "string", "enum": ["supports", "artifact", "task", "upstream",
+                                              *SD_BUTTON_CHAIN_HOPS.keys()]},
          "max_hops": {"type": "integer", "minimum": 1, "maximum": 32}},
         ["node_id"],
     ),
     "chain_exists": (
-        "Check whether a node has at least one hop for each requested chain kind. Returns {chains: {kind: bool}}.",
+        "Check whether a node has at least one hop for each requested chain kind using the "
+        "same walk as get_chain. Returns {chains: {kind: bool}}.",
         {"node_id": string(160),
          "kinds": {"type": "array", "items": {"type": "string",
-                                              "enum": ["supports", "artifact", "task", "upstream"]}}},
+                                              "enum": ["supports", "artifact", "task", "upstream",
+                                                       *SD_BUTTON_CHAIN_HOPS.keys()]}}},
         ["node_id", "kinds"],
     ),
     "run_shell": (

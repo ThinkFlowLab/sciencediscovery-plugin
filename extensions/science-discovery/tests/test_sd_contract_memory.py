@@ -102,3 +102,86 @@ class SDDeclareContract(unittest.IsolatedAsyncioTestCase):
             "declare_claim", content="claim",
             cites_dbrecord_aliases={"dbrecord1": "uniprot:P38398"})
         self.assertEqual(db["error"], "db_record_not_found")
+
+
+class SDButtonChainContract(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.fake = FakeHost(base_state())
+        patch.dict(os.environ, {"SD_DISABLE_RECOVERY": "1"}).start()
+        patch.object(source_claims, "uploads", AsyncMock(return_value={})).start()
+        self.addCleanup(patch.stopall)
+
+    async def _claim_with_evidence(self, attach=True):
+        ev = await self.fake.call("declare_evidence", content="Paper A reports 42%.",
+                                  source_paper_link="10.1/a")
+        claim = await self.fake.call(
+            "declare_claim", content="Rate was 42%.",
+            cites_evidence_aliases={"evidence1": ev["evidence_id"]})
+        state = self.fake.state
+        lab.save(state, "turn-1", "source result")
+        if attach:
+            science_memory.attach_report(state, "req-1", state["versions"][-1])
+        self.fake.state = state
+        self.fake.version += 1
+        return ev, claim
+
+    async def test_sd_button_chain_is_strict_and_all_or_nothing(self):
+        ev, claim = await self._claim_with_evidence(attach=False)
+        # Evidence -> Claim exists, but the terminal stated_in hop does not:
+        # SD's all-or-nothing walk must return an empty chain.
+        broken = await self.fake.call(
+            "get_chain", node_id=ev["evidence_id"],
+            kind="viewCitingArtifactForEvidence")
+        self.assertEqual(broken["nodes"], [])
+        self.assertTrue(broken["broken"])
+        exists = await self.fake.call(
+            "chain_exists", node_id=ev["evidence_id"],
+            kinds=["viewCitingClaimForEvidence",
+                   "viewCitingArtifactForEvidence"])
+        self.assertTrue(exists["chains"]["viewCitingClaimForEvidence"])
+        self.assertFalse(exists["chains"]["viewCitingArtifactForEvidence"])
+        # strict Evidence filter for a Claim
+        citing = await self.fake.call(
+            "get_chain", node_id=claim["claim_id"],
+            kind="viewCitingEvidenceForClaim")
+        self.assertEqual({n["id"] for n in citing["nodes"]},
+                         {claim["claim_id"], ev["evidence_id"]})
+        evidence_node = next(n for n in citing["nodes"] if n["id"] == ev["evidence_id"])
+        self.assertEqual(evidence_node["label"], "Evidence")
+        self.assertEqual(citing["total"], 2)
+
+    async def test_sd_button_chain_matches_get_chain_and_chain_exists(self):
+        ev, claim = await self._claim_with_evidence(attach=True)
+        chain = await self.fake.call(
+            "get_chain", node_id=ev["evidence_id"],
+            kind="viewCitingArtifactForEvidence")
+        self.assertEqual({n["label"] for n in chain["nodes"]},
+                         {"Evidence", "Claim", "Artifact"})
+        self.assertTrue(chain["edges"])
+        exists = await self.fake.call(
+            "chain_exists", node_id=ev["evidence_id"],
+            kinds=["viewCitingArtifactForEvidence"])
+        self.assertTrue(exists["chains"]["viewCitingArtifactForEvidence"])
+        # composite Artifact id and version-N resolution
+        artifact = next(n for n in chain["nodes"] if n["label"] == "Artifact")
+        by_version = await self.fake.call(
+            "get_chain", node_id="version-" + artifact["id"].lstrip("v"),
+            kind="viewContainedClaims")
+        self.assertTrue(by_version["nodes"])
+        unknown = await self.fake.call(
+            "get_chain", node_id=claim["claim_id"], kind="viewNope")
+        self.assertEqual(unknown.get("code"), "bad_request")
+
+    def test_memory_records_card_exposes_chain_action_and_result(self):
+        state = dict(
+            memory_evidence=[dict(id="ev-1", text="marker A")],
+            memory_claims=[dict(id="claim-1", text="claim A")],
+            _memory_chain=dict(node_id="claim-1", broken=False, reason="reached terminal node ResearchGoal",
+                               chain=[dict(label="Claim", id="claim-1"),
+                                      dict(label="Artifact", id="v1"),
+                                      dict(label="ResearchGoal", id="b0")]),
+        )
+        rendered = str(extension.memory_records_card(state))
+        self.assertIn("memory_chain_evidence_ev-1", rendered)
+        self.assertIn("memory_chain_claim_claim-1", rendered)
+        self.assertIn("Claim → Artifact → ResearchGoal", rendered)

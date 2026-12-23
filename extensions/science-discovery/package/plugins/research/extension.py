@@ -236,15 +236,30 @@ def memory_records_card(state):
     for item in evidence[:10]:
         items.append(row(
             tag("证据"), text(str(item.get("text") or "")[:80]),
+            action("链路", "memory_chain_evidence_" + str(item.get("id")), type="text"),
             action("删除", "memory_delete_evidence_" + str(item.get("id")), type="text"),
             wrap=True,
         ))
     for item in claims[:10]:
         items.append(row(
             tag("主张", "processing"), text(str(item.get("text") or "")[:80]),
+            action("链路", "memory_chain_claim_" + str(item.get("id")), type="text"),
             action("删除", "memory_delete_claim_" + str(item.get("id")), type="text"),
             wrap=True,
         ))
+    chain = state.get("_memory_chain")
+    if isinstance(chain, dict):
+        labels = []
+        for node in chain.get("chain") or []:
+            if isinstance(node, dict):
+                name = node.get("label") or node.get("node", {}).get("label") or node.get("id")
+                if name:
+                    labels.append(str(name))
+        if labels:
+            items.append(row(tag("链路", "success"),
+                             text(" → ".join(labels[:16]), size="small"), wrap=True))
+        if chain.get("reason"):
+            items.append(muted("链路结果：" + str(chain["reason"])))
     return card(column(*items, gap="sm"))
 
 
@@ -3861,6 +3876,7 @@ class Research:
     def __init__(self):
         self.drawings = {}
         self.graph_checks = {}
+        self.memory_chains = {}
         self.graph_requests = ContextVar("sd_graph_requests", default=None)
         self.inflight = {}
         self.runner_blocks = {}
@@ -4064,6 +4080,9 @@ class Research:
             if (check and check[0] == pref.version and
                     check[1] == lab.digest(json.dumps(memory.snapshot(state), sort_keys=True))):
                 state["_graph_result"] = check[2]
+            chain = self.memory_chains.get(self.sid(ops))
+            if isinstance(chain, dict):
+                state["_memory_chain"] = chain
         url = files = preview = fresh = None
         if req.target.instance_key == "reader":
             key = (ops.session_context.metadata.get("user_id", ""), req.target.key)
@@ -4756,6 +4775,35 @@ class Research:
             target = event.event_input.target
             if target.slot_id == PANEL and target.instance_key == "notebook":
                 await self.graph_control(ops, key)
+            return receipt
+        if key.startswith("memory_chain_"):
+            target = event.event_input.target
+            parts = key.split("_", 3)
+            if (sid and len(parts) == 4 and target.slot_id == PANEL
+                    and target.instance_key in ("", "notebook")
+                    and target.session_id == sid[1]):
+                from . import science_memory
+
+                snap = await recovery.get(ops, STATE)
+                fresh = unpack(snap)
+                node_id = parts[3]
+                traced = science_memory.trace_graph(fresh, node_id, "ResearchGoal")
+                if "error" in traced:
+                    self.memory_chains[sid] = {
+                        "node_id": node_id, "chain": [],
+                        "reason": traced.get("message") or "找不到节点。",
+                        "broken": True, "truncated": False,
+                    }
+                else:
+                    self.memory_chains[sid] = {
+                        "node_id": node_id,
+                        "chain": [dict(node, label=(node.get("node") or {}).get("label"))
+                                  for node in traced.get("chain") or []],
+                        "reason": traced.get("reason") or "",
+                        "broken": bool(traced.get("broken")),
+                        "truncated": bool(traced.get("truncated")),
+                    }
+                await self.render_targets(ops, [(PANEL, "notebook")])
             return receipt
         if key.startswith("memory_delete_"):
             target = event.event_input.target

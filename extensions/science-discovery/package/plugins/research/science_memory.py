@@ -421,6 +421,245 @@ def trace_graph(state, node_id, target_label="ResearchGoal", max_hops=24):
                 reason=f"no upstream of {last_node}")
 
 
+# SD sidecar button-level chain table (services/memory-graph query.py).
+# The plugin graph stores Chinese labels/relations, so these hops are mapped
+# onto our local property graph while keeping SD's all-or-nothing semantics:
+# a broken hop empties the whole chain, and chain_exists uses the same walk.
+SD_BUTTON_CHAIN_HOPS = {
+    "viewPrevTask": [("next", "in", "Task", "1", 1)],
+    "viewNextTask": [("next", "out", "Task", "1", 1)],
+    "viewGoal": [("next", "in", "ResearchGoal", "1..")],
+    "viewInput": [("input", "in", "Artifact", "1", 1)],
+    "viewOutput": [("produces", "out", "Artifact")],
+    "viewProducingTask": [("produces", "in", "ToolCall")],
+    "viewExtractedEvidence": [("extracts", "out", "Evidence")],
+    "viewCitingClaim": [("extracts", "out", "Evidence"), ("supports", "out", "Claim")],
+    "viewCitingArtifact": [
+        ("extracts", "out", "Evidence"),
+        ("supports", "out", "Claim"),
+        ("stated_in", "out", "Artifact"),
+    ],
+    "viewSearchingTask": [("produces", "in", "ToolCall", "1", 1)],
+    "viewSourcePaper": [("extracts", "in", "Paper", "1", 1)],
+    "viewCitingClaimForEvidence": [("supports", "out", "Claim")],
+    "viewCitingArtifactForEvidence": [
+        ("supports", "out", "Claim"),
+        ("stated_in", "out", "Artifact"),
+    ],
+    "viewCitingEvidenceForClaim": [("supports", "in", "Evidence", "1", None, True)],
+    "viewCitingDbRecordForClaim": [("supports", "in", "DbRecord", "1", None, True)],
+    "viewCitingSourceFileForClaim": [("supports", "in", "SourceFile", "1", None, True)],
+    "viewContainingArtifact": [("stated_in", "out", "Artifact", "1", 1)],
+    "viewContainedClaims": [("stated_in", "in", "Claim")],
+    "viewCitingClaimForArtifact": [("supports", "out", "Claim")],
+    "viewProducingCode": [("produces", "in", "Code", "1", 1)],
+    "viewCitingEvidenceForArtifact": [
+        ("stated_in", "in", "Claim"),
+        ("supports", "in", "Evidence"),
+    ],
+    "viewCitedPaper": [
+        ("stated_in", "in", "Claim"),
+        ("supports", "in", "Evidence"),
+        ("extracts", "in", "Paper"),
+    ],
+    "viewRelatedTask": [
+        ("produces", "in", "Code"),
+        ("produces", "in", "ToolCall"),
+        ("next", "in", "ResearchGoal", "1.."),
+    ],
+    "viewCitingClaimForDbRecord": [("supports", "out", "Claim")],
+    "viewSearchingTaskForDbRecord": [("produces", "in", "ToolCall", "1", 1)],
+    "viewExtractedEvidenceForWebPage": [("extracts", "out", "Evidence")],
+    "viewCitingClaimForWebPage": [
+        ("extracts", "out", "Evidence"),
+        ("supports", "out", "Claim"),
+    ],
+    "viewCitingArtifactForWebPage": [
+        ("extracts", "out", "Evidence"),
+        ("supports", "out", "Claim"),
+        ("stated_in", "out", "Artifact"),
+    ],
+    "viewSearchingTaskForWebPage": [("produces", "in", "ToolCall", "1", 1)],
+}
+SD_LABEL_KINDS = {
+    "ResearchGoal": {"问题"},
+    "Claim": {"主张"},
+    "Evidence": {"证据"},
+    "Artifact": {"成果"},
+    "SourceFile": {"来源文件", "输入文件"},
+    "Paper": {"文献"},
+    "Task": {"任务", "假设", "实验", "演化", "搜索", "方向", "设计"},
+    "ToolCall": {"运行"},
+    "Code": {"工具", "模型"},
+    "DbRecord": set(),
+    "WebPage": set(),
+}
+SD_EDGE_RELATIONS = {
+    "extracts": {"提取自", "题录来源"},
+    "supports": {"支持", "依据标注", "引用文件"},
+    "stated_in": {"出自"},
+    "produces": {"生成", "评分", "评估", "调用记录"},
+    "input": {"引用文件", "引用成果", "引用证据", "证据快照", "输入版本",
+              "输入文件", "分析输入"},
+    "next": {"下一版", "形成", "展开", "研究树", "记录", "实验设计",
+             "搜索", "关联实验"},
+    "contains": {"候选"},
+}
+SD_RELATION_EDGE = {
+    "提取自": "extracts", "题录来源": "extracts",
+    "支持": "supports", "依据标注": "supports", "引用文件": "supports",
+    "出自": "stated_in",
+    "生成": "produces", "评分": "produces", "评估": "produces", "调用记录": "produces",
+    "引用成果": "input", "引用证据": "input", "证据快照": "input",
+    "输入版本": "input", "输入文件": "input", "分析输入": "input",
+    "下一版": "next", "形成": "next", "展开": "next", "研究树": "next",
+    "记录": "next", "实验设计": "next", "搜索": "next", "关联实验": "next",
+    "候选": "contains",
+}
+SD_LABEL_BY_KIND = {}
+for _sd_label, _kinds in SD_LABEL_KINDS.items():
+    for _kind in _kinds:
+        SD_LABEL_BY_KIND.setdefault(_kind, _sd_label)
+
+
+def _plugin_kind(node):
+    return str((node or {}).get("kind") or "")
+
+
+def _sd_label(node):
+    return SD_LABEL_BY_KIND.get(_plugin_kind(node), _plugin_kind(node) or "Node")
+
+
+def _sd_target_label(node):
+    label = _sd_label(node)
+    return label if label in SD_LABEL_KINDS else _plugin_kind(node)
+
+
+def button_chain_graph(state, node_id, kind, max_hops=24):
+    """SD get_chain / chain_exists button walk over the plugin property graph."""
+    from . import memory
+
+    if kind not in SD_BUTTON_CHAIN_HOPS:
+        return {"error": "bad_request", "code": "bad_request",
+                "message": f"unknown chain kind: {kind}"}
+    if not isinstance(node_id, str) or not node_id.strip() or len(node_id) > 160:
+        return {"error": "bad_request", "code": "bad_request",
+                "message": "node_id must be non-empty"}
+    graph = memory.project(memory.snapshot(state))
+    nodes = {node["key"]: node for node in graph["nodes"]}
+    # Support SD Artifact composite IDs (`artifact#version`) and version-N ids
+    # when callers resolve them from exported artifacts.
+    candidate = node_id
+    if candidate not in nodes and candidate.startswith("version-"):
+        candidate = "v" + candidate.split("-", 1)[1]
+    if candidate not in nodes and "#" in candidate:
+        base, _, version = candidate.partition("#")
+        for key, node in nodes.items():
+            if _sd_label(node) == "Artifact" and str(key) in (version, "v" + version):
+                candidate = key
+                break
+        if candidate not in nodes and base in nodes:
+            candidate = base
+    if candidate not in nodes:
+        return {"error": "not_found", "code": "not_found",
+                "message": f"node not found: {node_id}"}
+    outgoing, incoming = {}, {}
+    for source, target, relation in graph["edges"]:
+        if source in nodes and target in nodes:
+            outgoing.setdefault(source, []).append((target, relation))
+            incoming.setdefault(target, []).append((source, relation))
+
+    def neighbors(key, direction, edge_type):
+        relations = SD_EDGE_RELATIONS.get(edge_type, set())
+        table = incoming if direction == "in" else outgoing
+        for other, relation in table.get(key, []):
+            if relation in relations:
+                yield other, relation
+
+    eids = [candidate]
+    for hop in SD_BUTTON_CHAIN_HOPS[kind]:
+        edge_type, direction, target_label = hop[0], hop[1], hop[2]
+        depth = hop[3] if len(hop) > 3 else "1"
+        limit = hop[4] if len(hop) > 4 else None
+        strict = bool(hop[5]) if len(hop) > 5 else False
+        if depth == "1..":
+            reached = []
+            seen = set(eids)
+            queue = list(eids)
+            while queue and len(reached) < 500:
+                current = queue.pop(0)
+                for nxt, _rel in neighbors(current, direction, edge_type):
+                    if nxt in seen:
+                        continue
+                    if strict and _sd_target_label(nodes[nxt]) != target_label:
+                        continue
+                    seen.add(nxt)
+                    reached.append(nxt)
+                    queue.append(nxt)
+            if not reached:
+                return _button_chain_result([], [], kind, candidate, nodes, graph)
+            eids.extend(x for x in reached if x not in eids)
+        else:
+            reached = []
+            for current in eids:
+                for nxt, _rel in neighbors(current, direction, edge_type):
+                    if nxt in reached:
+                        continue
+                    if strict and _sd_target_label(nodes[nxt]) != target_label:
+                        continue
+                    reached.append(nxt)
+            if limit is not None:
+                reached = reached[:limit]
+            fresh = [x for x in reached if x not in eids]
+            if not fresh:
+                return _button_chain_result([], [], kind, candidate, nodes, graph)
+            eids.extend(fresh)
+    return _button_chain_result(eids, [], kind, candidate, nodes, graph)
+
+
+def _button_chain_result(eids, _unused, kind, start, nodes, graph):
+    if not eids:
+        return {"nodes": [], "edges": [], "total": 0, "truncated": False,
+                "kind": kind, "broken": True, "reason": "no matching chain"}
+    eid_set = set(eids)
+    result_nodes = []
+    for key in eids:
+        node = nodes.get(key)
+        if not node:
+            continue
+        label = _sd_label(node)
+        result_nodes.append({
+            "label": label,
+            "id": node["key"],
+            "key": node["key"],
+            "kind": _plugin_kind(node),
+            "excerpt": str(node.get("title") or "")[:200],
+            "title": node.get("title") or "",
+            "extra": {"detail": node.get("detail") or ""},
+        })
+    edges = []
+    for source, target, relation in graph["edges"]:
+        if source in eid_set and target in eid_set:
+            edge_type = SD_RELATION_EDGE.get(relation)
+            if not edge_type:
+                continue
+            edges.append({
+                "source": source,
+                "target": target,
+                "type": edge_type,
+                "extra": {"relation": relation},
+            })
+    return {
+        "nodes": result_nodes,
+        "edges": edges,
+        "total": len(result_nodes),
+        "truncated": len(result_nodes) >= 500,
+        "kind": kind,
+        "startNode": start,
+        "broken": len(result_nodes) <= 1,
+    }
+
+
 CHAIN_KINDS = ("supports", "artifact", "task", "upstream")
 CHAIN_RULES = {
     "supports": [
@@ -443,8 +682,11 @@ CHAIN_RULES = {
 def chain_graph(state, node_id, kind="upstream", max_hops=24):
     from . import memory
 
+    if kind in SD_BUTTON_CHAIN_HOPS:
+        return button_chain_graph(state, node_id, kind, max_hops)
     if kind not in CHAIN_KINDS:
-        return {"error": "invalid_chain_kind", "message": "不支持的链路类型。"}
+        return {"error": "bad_request", "code": "bad_request",
+                "message": f"unknown chain kind: {kind}"}
     if not isinstance(node_id, str) or not node_id.strip() or len(node_id) > 160:
         return {"error": "invalid_node_id", "message": "节点编号无效。"}
     if type(max_hops) is not int or not 1 <= max_hops <= 32:
@@ -524,13 +766,20 @@ def chain_exists_tool(state, node_id, kinds):
         return {"error": "invalid_kinds", "message": "kinds 必须是 1 到 8 个链路类型。"}
     result = {}
     for kind in kinds:
-        if kind not in CHAIN_KINDS:
-            return {"error": "invalid_chain_kind", "message": "不支持的链路类型。"}
-        # Existence is computed from the immediate hop set without a hop limit.
-        chain = chain_graph(state, node_id, kind, 1)
+        if kind not in CHAIN_KINDS and kind not in SD_BUTTON_CHAIN_HOPS:
+            return {"error": "bad_request", "code": "bad_request",
+                    "message": f"unknown chain kind: {kind}"}
+        # Existence is computed from the same walk semantics as get_chain.
+        if kind in SD_BUTTON_CHAIN_HOPS:
+            chain = button_chain_graph(state, node_id, kind, 24)
+        else:
+            chain = chain_graph(state, node_id, kind, 1)
         if "error" in chain:
             return chain
-        result[kind] = not chain["broken"] or chain["truncated"]
+        if kind in SD_BUTTON_CHAIN_HOPS:
+            result[kind] = len(chain.get("nodes") or []) > 1 or bool(chain.get("truncated"))
+        else:
+            result[kind] = not chain["broken"] or chain["truncated"]
     return {"node_id": node_id, "chains": result}
 
 
