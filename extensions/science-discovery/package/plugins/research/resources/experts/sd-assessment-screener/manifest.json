@@ -1,13 +1,13 @@
 {
   "package_type": "agent_template",
   "name": "sd-assessment-screener",
-  "description": "按给定标准比较候选方案。",
+  "description": "Assessment screening agent: independently evaluates material design candidates against configurable multi-dimensional scoring rubrics. Each dispatch loads a specific expert perspective (A, B, or C) and produces independent scores without sharing results with other assessors.",
   "display_name": {
-    "zh": "SD · 方案筛选",
-    "en": "sd-assessment-screener"
+    "zh": "assessment-screener",
+    "en": "assessment-screener"
   },
   "display_description": {
-    "zh": "按给定标准比较候选方案。",
+    "zh": "Assessment screening agent: independently evaluates material design candidates against configurable multi-dimensional scoring rubrics. Each dispatch loads a specific expert perspective (A, B, or C) and produces independent scores without sharing results with other assessors.",
     "en": "Assessment screening agent: independently evaluates material design candidates against configurable multi-dimensional scoring rubrics. Each dispatch loads a specific expert perspective (A, B, or C) and produces independent scores without sharing results with other assessors."
   },
   "persona": {

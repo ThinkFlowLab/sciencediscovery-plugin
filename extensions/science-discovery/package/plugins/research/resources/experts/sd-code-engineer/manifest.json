@@ -1,13 +1,13 @@
 {
   "package_type": "agent_template",
   "name": "sd-code-engineer",
-  "description": "审阅数据处理代码和可复现性。",
+  "description": "Code engineering agent: writes and executes reproducible Python/R analysis code with methodology documentation.",
   "display_name": {
-    "zh": "SD · 科研代码审阅",
-    "en": "sd-code-engineer"
+    "zh": "code-engineer",
+    "en": "code-engineer"
   },
   "display_description": {
-    "zh": "审阅数据处理代码和可复现性。",
+    "zh": "Code engineering agent: writes and executes reproducible Python/R analysis code with methodology documentation.",
     "en": "Code engineering agent: writes and executes reproducible Python/R analysis code with methodology documentation."
   },
   "persona": {

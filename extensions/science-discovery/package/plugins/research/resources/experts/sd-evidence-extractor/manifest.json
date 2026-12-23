@@ -1,13 +1,13 @@
 {
   "package_type": "agent_template",
   "name": "sd-evidence-extractor",
-  "description": "从指定来源提取有出处的论点和发现，标记置信度与缺失证据。",
+  "description": "Evidence extraction agent: mines structured, source-grounded evidence from literature-searcher source packages.",
   "display_name": {
-    "zh": "SD · 证据提取",
-    "en": "sd-evidence-extractor"
+    "zh": "evidence-extractor",
+    "en": "evidence-extractor"
   },
   "display_description": {
-    "zh": "从指定来源提取有出处的论点和发现，标记置信度与缺失证据。",
+    "zh": "Evidence extraction agent: mines structured, source-grounded evidence from literature-searcher source packages.",
     "en": "Evidence extraction agent: mines structured, source-grounded evidence from literature-searcher source packages."
   },
   "persona": {

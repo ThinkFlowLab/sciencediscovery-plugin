@@ -1,13 +1,13 @@
 {
   "package_type": "agent_template",
   "name": "sd-literature-searcher",
-  "description": "使用已授权的 MCP 连接器查找学术文献，核对来源并去重。",
+  "description": "Literature retrieval agent: searches academic sources across arXiv, PubMed, and CrossRef and returns deduplicated source packages.",
   "display_name": {
-    "zh": "SD · 文献检索",
-    "en": "sd-literature-searcher"
+    "zh": "literature-searcher",
+    "en": "literature-searcher"
   },
   "display_description": {
-    "zh": "使用已授权的 MCP 连接器查找学术文献，核对来源并去重。",
+    "zh": "Literature retrieval agent: searches academic sources across arXiv, PubMed, and CrossRef and returns deduplicated source packages.",
     "en": "Literature retrieval agent: searches academic sources across arXiv, PubMed, and CrossRef and returns deduplicated source packages."
   },
   "persona": {

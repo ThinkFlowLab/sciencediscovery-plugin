@@ -1,13 +1,13 @@
 {
   "package_type": "agent_template",
   "name": "sd-creative-material-design",
-  "description": "评议给定材料方案中的工程约束和假设。",
+  "description": "Creative material design agent: generates innovative water treatment material designs with structural descriptions, property predictions, and feasibility analysis.",
   "display_name": {
-    "zh": "SD · 材料构想评议",
-    "en": "sd-creative-material-design"
+    "zh": "creative-material-design",
+    "en": "creative-material-design"
   },
   "display_description": {
-    "zh": "评议给定材料方案中的工程约束和假设。",
+    "zh": "Creative material design agent: generates innovative water treatment material designs with structural descriptions, property predictions, and feasibility analysis.",
     "en": "Creative material design agent: generates innovative water treatment material designs with structural descriptions, property predictions, and feasibility analysis."
   },
   "persona": {
