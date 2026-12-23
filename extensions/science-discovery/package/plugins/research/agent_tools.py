@@ -163,6 +163,10 @@ SPECS = {
     ),
 }
 NAMES = frozenset(SPECS)
+# Tools exposed when the session is bound to an independent Runner: the shell
+# entry plus the managed-execution observer/controller (J lane 0.9.261).
+RUNNER_TOOLS = frozenset({"run_shell", "execution_status", "execution_logs", "execution_cancel"})
+RUNNER_OBSERVERS = frozenset({"execution_status", "execution_logs", "execution_cancel"})
 LOOKUPS = frozenset({"get_evolve_run", "get_evolve_budget", "get_idea_research"})
 
 
@@ -360,7 +364,7 @@ async def register_child(event, ops, next_handler):
 
 async def register(ops, *, runner_only=False):
     for name, (desc, props, required) in SPECS.items():
-        if runner_only and name != "run_shell":
+        if runner_only and name not in RUNNER_TOOLS:
             continue
         try:
             await ops.tool.register(
