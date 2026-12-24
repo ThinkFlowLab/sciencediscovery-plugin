@@ -16,7 +16,7 @@ _WORKER = os.urandom(16).hex()
 # Never restore UI actions, file grants, approvals, pending model calls or tool responses.
 FIELDS = ("mode depth budget width template direction branches active seq versions "
           "experiments export_drafts interruptedRuns design algorithm origins sd_history page plain_chat "
-          "automaticReviewEnabled automaticReviewLevel review_tasks review_feedback").split()
+          "automaticReviewEnabled automaticReviewLevel review_tasks review_feedback reply_versions").split()
 
 
 def location(ops, ref):

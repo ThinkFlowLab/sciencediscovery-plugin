@@ -3287,17 +3287,66 @@ def reviewer_reply_card(state, v):
 
 
 
+def reply_version_for(state, request_id):
+    """The report version produced by this assistant request, if any."""
+    vid = (state.get("reply_versions") or {}).get(request_id)
+    if vid is None and request_id == state.get("last_reply"):
+        vid = state.get("reply_version")
+    if vid is None:
+        for v in state.get("versions", []):
+            if (isinstance(v, dict)
+                    and (v.get("reply_request") or v.get("request_id")) == request_id):
+                return v
+        return None
+    return next((v for v in state.get("versions", [])
+                 if isinstance(v, dict) and v.get("id") == vid), None)
+
+
+def reviewer_versions_for_reply(state, request_id):
+    v = reply_version_for(state, request_id)
+    if not isinstance(v, dict) or reviewer.validate(v) is not None:
+        return []
+    if v.get("reviewer"):
+        return [v]
+    if any(
+        isinstance(task, dict)
+        and task.get("status") in ("queued", "running", "completed", "failed", "cancelled")
+        and any(isinstance(t, dict) and t.get("versionId") == v.get("id")
+                for t in (task.get("versions") or []))
+        for task in (state.get("review_tasks") or [])
+    ):
+        return [v]
+    return []
+
+
+def request_for_version(state, version_id):
+    for request_id, vid in (state.get("reply_versions") or {}).items():
+        if vid == version_id:
+            return request_id
+    for v in state.get("versions", []):
+        if isinstance(v, dict) and v.get("id") == version_id:
+            return v.get("reply_request") or v.get("request_id")
+    return None
+
+
 def reply_view(state, request_id, entries=None, audits=None):
     entries = entries or {}
     body = reply_main(state, request_id)
     declared = declared_versions(state, request_id)
-    if not entries and not declared:
+    reply_reviewed = reviewer_versions_for_reply(state, request_id)
+    if not entries and not declared and not reply_reviewed:
         return body
     snapshots = [row(action(f"{v['file']} · v{v['id']}", "snapshot_" + str(v["id"]),
                              openPanel="reader", icon="file-text")) for v in declared]
+    seen = set()
     for v in declared:
         if reviewer.validate(v) is None or v.get("reviewer"):
             snapshots.append(reviewer_reply_card(state, v))
+            seen.add(v.get("id"))
+    for v in reply_reviewed:
+        if v.get("id") not in seen:
+            snapshots.append(reviewer_reply_card(state, v))
+            seen.add(v.get("id"))
     published = {v["file"] for v in declared}
     names = {
         v["file"]
@@ -4626,6 +4675,10 @@ class Research:
         targets = [(PANEL, "notebook")]
         if target.slot_id == AFTER:
             targets.append((AFTER, target.instance_key))
+        else:
+            request_id = request_for_version(state, version.get("id"))
+            if request_id:
+                targets.append((AFTER, request_id))
         job_id = None
         try:
             try:
@@ -6700,6 +6753,9 @@ class Research:
                         last_reply=data["request_id"],
                         reply_version=state["versions"][-1]["id"],
                     )
+                    mapping = dict(state.get("reply_versions") or {})
+                    mapping[data["request_id"]] = state["versions"][-1]["id"]
+                    state["reply_versions"] = dict(list(mapping.items())[-64:])
                 self.admit_review_tasks(
                     state, [state["versions"][-1]], data.get("request_id"))
             await recovery.put(ops, STATE, state, expected_version=snap.version)

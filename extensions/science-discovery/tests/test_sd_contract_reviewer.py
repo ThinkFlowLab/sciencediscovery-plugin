@@ -294,3 +294,25 @@ class SDReviewReuseAndDelivery(unittest.TestCase):
         self.assertEqual(finding["status"], "open")
         self.assertIn("out/missing.csv", finding["message"])
         self.assertTrue(finding["evidenceRefs"])
+
+
+class SDReplyCardContract(unittest.TestCase):
+    def test_chat_report_review_renders_below_reply_from_reply_versions(self):
+        from package.plugins.research import extension
+        v = version(1, "报告正文", file=None)
+        v["reviewer"] = dict(
+            id="job-1", versionId=1, sha=v["sha"], level="quick",
+            status="completed", decision="ACCEPT_AND_PROCEED",
+            summary="报告结构完整", findings=[],
+            formatChecks={"checks": [], "findings": []},
+            notChecked=[{"check": "claim_support", "reason": "未读取来源"}],
+            completeness={"required": [], "source": "none", "status": "unconfirmed"},
+        )
+        state = dict(active=0, mode="report", branches=[dict(name="Q", notes=[])],
+                     versions=[v], last_reply="req-1", reply_version=1,
+                     reply_versions={"req-1": 1}, reply_request=None)
+        rendered = str(extension.reply_view(state, "req-1"))
+        self.assertIn("Reviewer", rendered)
+        self.assertIn("报告结构完整", rendered)
+        self.assertIn("reviewer_run_quick_1_", rendered)
+        self.assertEqual(extension.request_for_version(state, 1), "req-1")
