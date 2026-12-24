@@ -113,9 +113,10 @@
     "依赖宿主：无新增接口；沿用 WebUI 已允许组件与 conversation.panel.right/input.below 槽位",
     "对齐审计说明：本特性为广实 #2566 新需求；PUCT/OpenEvolve 默认、engine 类、method 与预算常量对照原版源码，插件测试为插件自测（未运行原版测试）；stub 引擎、原版读路径归一化、桌面 UI 视觉与原版测试项已改判不适用/等价并在 parity 中注明差异。",
     "特性性质：SD 原版无 Evolve 算法插件功能，本特性为广实 #2566 新需求；原版条目仅作现有 PUCT/OpenEvolve 行为回归基线，插件注册/任务选择/未知拒绝/面板算法信息为新增能力",
-    "截图目录：验收截图/20261222-真机验证/（仅算法插件相关 5 张：01 命令指定 OpenEvolve、02 搜索算法菜单、03 选择 OpenEvolve、04 未知算法拒绝、05 已注册算法信息与面板）"
+    "截图目录：验收截图/20261222-真机验证/（仅算法插件相关 5 张：01 命令指定 OpenEvolve、02 搜索算法菜单、03 选择 OpenEvolve、04 未知算法拒绝、05 已注册算法信息与面板）",
+    "自注册验证夹具说明：06–08 截图使用临时文件 gridprobe.py 注入隔离宿主安装目录，模块内仅调用 evolve_algorithms.register() 并延迟加载 PuctEngine；用于验证“独立模块无须改核心即可注册”，产品包/Git 不含该夹具。"
   ],
-  "screenshot_note": "本次只保留 Evolve 算法插件（广实 #2566）自身 UI 的截图：命令指定 OpenEvolve、搜索算法菜单、菜单切换 OpenEvolve、未知算法拒绝、右侧面板已注册算法信息卡。Evolve 通用流程/回放 Diff 等共享用例证据保留在 JSON 与日志中，不再作为本特性 UI 截图。HTML 报告已内嵌图片。",
+  "screenshot_note": "截图只保留 Evolve 算法插件（广实 #2566）自身 UI：命令指定 OpenEvolve、搜索算法菜单、菜单切换 OpenEvolve、未知算法拒绝、已注册算法信息卡，以及临时验证夹具 GridProbe 的“独立模块自注册后出现在面板与菜单”验证（夹具仅注入隔离宿主安装包，不随产品包分发）。HTML 报告已内嵌图片。",
   "screenshots": [
     {
       "no": "01",
@@ -146,6 +147,24 @@
       "title": "已注册算法信息卡与 Evolve 面板",
       "file": "../验收截图/20261222-真机验证/05-已注册算法信息与面板.png",
       "note": "右侧「科研笔记 → Evolve」面板显示已注册算法 2 个：PUCT 树搜索（单次上限 16,000/96,000 tokens）与 OpenEvolve 岛屿归档搜索（16,000/128,000 tokens）以及 /evolve-design --algorithm 提示；上方为聊天记录与算法选择结果"
+    },
+    {
+      "no": "06",
+      "title": "自定义算法自注册——面板已注册算法列表",
+      "file": "../验收截图/20261222-真机验证/06-自定义算法注册-面板.png",
+      "note": "在隔离宿主安装包临时加入验证夹具模块 evolve_algorithms/gridprobe.py（仅验证自注册机制，不随产品包分发）；重启后无需改核心，右侧面板“已注册算法 3 个”自动出现 GridProbe、说明“网格探针演示算法（自注册验证夹具）”、单次上限 8,000/64,000 tokens"
+    },
+    {
+      "no": "07",
+      "title": "自定义算法自注册——搜索算法菜单",
+      "file": "../验收截图/20261222-真机验证/07-自定义算法注册-菜单.png",
+      "note": "输入框下方“搜索算法”下拉菜单动态出现 GridProbe（位于 PUCT/OpenEvolve 之后），证明 discover() 从目录扫描并注册新算法"
+    },
+    {
+      "no": "08",
+      "title": "选择自注册算法 GridProbe",
+      "file": "../验收截图/20261222-真机验证/08-选择GridProbe.png",
+      "note": "在菜单中选中 GridProbe 后，模式条显示 GridProbe，右侧面板仍显示已注册算法 3 个（GridProbe 与内置 PUCT/OpenEvolve 并列）"
     }
   ]
 }
