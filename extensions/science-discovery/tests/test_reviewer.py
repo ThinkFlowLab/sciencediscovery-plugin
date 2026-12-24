@@ -109,7 +109,9 @@ class Reviewer(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(parsed["decision"], "REVISE_AND_RETRY")
         self.assertEqual(len(parsed["findings"]), 2)
-        self.assertEqual(parsed["findings"][1]["severity"], "medium")
+        self.assertEqual(parsed["findings"][1]["severity"], "warning")
+        self.assertEqual(parsed["findings"][1]["status"], "open")
+        self.assertEqual(parsed["findings"][1]["message"], "引用位置不清")
         gaps = {gap["check"]: gap["reason"] for gap in parsed["notChecked"]}
         self.assertEqual(gaps["computation"], "实验复算")
         self.assertIn("claim_support", gaps)

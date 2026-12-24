@@ -7,7 +7,7 @@ import threading
 
 from . import prompt_sd, runtime_client, artifacts, agent_tools, output_files
 from . import lab, diagram, setup_sd, structures, assist, composer
-from . import recovery, quick_review, sd_runner, reviewer, review_queue
+from . import recovery, sd_runner, reviewer, review_queue
 import asyncio, uuid, logging, time, math
 import json
 import re
@@ -3179,8 +3179,8 @@ def _reviewer_body(result, compact=False):
         if finding.get("location"):
             head.append(text(str(finding["location"]), strong=True))
         issue_items = [
-            row(tag({"high": "高", "medium": "中", "low": "低"}.get(severity, "中"),
-                    {"high": "error", "medium": "warning", "low": "default"}.get(severity, "warning")),
+            row(tag({"high": "高", "critical": "高", "medium": "中", "warning": "中", "low": "低"}.get(severity, "中"),
+                    {"high": "error", "critical": "error", "medium": "warning", "warning": "warning", "low": "default"}.get(severity, "warning")),
                 *(head or []), wrap=True),
             text(str(finding.get("issue") or "")),
         ]
@@ -3285,23 +3285,6 @@ def reviewer_reply_card(state, v):
     return card(*items)
 
 
-def audit_card(v, result):
-    title = row(tag("快速"), text(Path(v["file"]).name, strong=True), wrap=True)
-    if not result:
-        wait = max(0, math.ceil(v["quick_task"]["dueAt"] - time.time()))
-        return row(title, muted("等待审查 · 约 1 分钟" if wait else "正在审查"),
-                   action("查看审查", "audit_" + str(v["id"]), type="text"), wrap=True)
-    if result.get("error"):
-        return card(title, muted(result["error"]))
-    task = result["task"]
-    if task["status"] != "completed":
-        return card(title, muted("本次审查失败，未得出结论。"))
-    r = result["review"]
-    summary = {"SKIPPED": "未发现可解析的引用，已跳过引用检查。",
-               "REVISE_AND_RETRY": "请复核引用与证据。",
-               "ACCEPT_AND_PROCEED": "未发现引用格式或关联问题。"}[r["decision"]]
-    return card(title, text(summary), *(text(f) for f in r["findings"]),
-                muted("仅检查格式与来源关联。未核验论点，也未复算。"))
 
 
 def reply_view(state, request_id, entries=None, audits=None):
@@ -3313,8 +3296,6 @@ def reply_view(state, request_id, entries=None, audits=None):
     snapshots = [row(action(f"{v['file']} · v{v['id']}", "snapshot_" + str(v["id"]),
                              openPanel="reader", icon="file-text")) for v in declared]
     for v in declared:
-        if v.get("quick_task"):
-            snapshots.append(audit_card(v, (audits or {}).get(v["id"])))
         if reviewer.validate(v) is None or v.get("reviewer"):
             snapshots.append(reviewer_reply_card(state, v))
     published = {v["file"] for v in declared}
@@ -4221,15 +4202,13 @@ class Research:
             if not state.get("carry_note") or not state.get("shelf"):
                 state["carry_note"] = msg
         if req.target.slot_id == AFTER:
-            audits = {v["id"]: quick_review.schedule(ops, STATE, state, v)
-                      for v in declared_versions(state, req.target.instance_key) if v.get("quick_task")}
             entries = await output_files.listed_entries(
                 ops, state.get("outputs", {}).get(req.target.instance_key, {})
             )
             return await next_handler(
                 Event(
                     event.event_type,
-                    replace(req, root=reply_view(state, req.target.instance_key, entries, audits)),
+                    replace(req, root=reply_view(state, req.target.instance_key, entries)),
                 )
             )
         if (req.target.slot_id == PANEL and req.target.instance_key != "reader"
@@ -5206,13 +5185,6 @@ class Research:
                         state["automaticReviewLevel"] = "quick"
                     await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                     await self.render_targets(ops, [(PANEL, "notebook")])
-                return receipt
-            if key.startswith("audit_"):
-                target = event.event_input.target
-                if (target.slot_id == AFTER and sid and target.session_id == sid[1]
-                        and any(key == "audit_" + str(v["id"]) and v.get("quick_task")
-                                for v in declared_versions(state, target.instance_key))):
-                    await self.render_targets(ops, [(AFTER, target.instance_key)])
                 return receipt
             if key == "reviewer_cancel":
                 target = event.event_input.target
@@ -6473,12 +6445,9 @@ class Research:
                         for version in declared:
                             version["reply_request"] = display
                     remembered = await output_files.remember(ops, st, display, paths)
-                    audits = quick_review.admit(st, declared, data)
                     admitted = self.admit_review_tasks(st, declared, data.get("request_id"))
-                    if remembered or saved or audits or admitted or (declared and display != req):
+                    if remembered or saved or admitted or (declared and display != req):
                         await recovery.put(ops, STATE, st, expected_version=snap.version)
-                        for version in audits:
-                            quick_review.schedule(ops, STATE, st, version)
                     if remembered or saved or declared:
                         await self.repaint(ops, dict(request=display))
             if data.get("agent_action"):
@@ -6947,8 +6916,6 @@ class Research:
             pending = self.inflight.get(self.sid(ops))
             if pending and not pending.get("lookup_only"):
                 for c, o in zip(calls, outputs):
-                    if tool_target(c) == "declare_artifact":
-                        quick_review.receipt(pending, c.tool_call_id, o.text)
                     paths = output_files.paths(c)
                     if paths and getattr(o.result, "success", None) is not False:
                         pending.setdefault("delivered", []).extend(paths)

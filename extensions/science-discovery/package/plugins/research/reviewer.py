@@ -369,17 +369,24 @@ def parse(content, level):
     for item in raw_findings:
         if not isinstance(item, dict):
             continue
-        severity = _text_field(item.get("severity"), 16).lower()
-        if severity not in ("high", "medium", "low"):
-            severity = "medium"
-        issue = _text_field(item.get("issue"), 600)
+        raw_severity = _text_field(item.get("severity"), 16).lower()
+        severity = "critical" if raw_severity in ("high", "critical") else "warning"
+        issue = _text_field(item.get("issue") or item.get("message"), 600)
         if not issue:
             continue
+        location = _text_field(item.get("location"), 300)
+        advice = _text_field(item.get("advice"), 600)
         findings.append({
+            "id": uuid.uuid4().hex,
+            "code": _text_field(item.get("code"), 64) or "REVIEW_FINDING",
             "severity": severity,
-            "location": _text_field(item.get("location"), 300),
+            "message": issue,
+            "evidenceRefs": [str(x) for x in (item.get("evidenceRefs") or [])][:8],
+            "status": "open",
+            # Plugin UI compatibility fields:
+            "location": location,
             "issue": issue,
-            "advice": _text_field(item.get("advice"), 600),
+            "advice": advice,
         })
         if len(findings) >= LEVELS[level]["max_findings"]:
             break
@@ -616,6 +623,85 @@ def checkpoint_content(reviews, error=None):
     ])
 
 
+def deliverable_findings(comp):
+    """SD DELIVERABLE_MISSING / DELIVERABLE_EMPTY findings."""
+    findings = []
+    if not isinstance(comp, dict):
+        return findings
+    for entry in comp.get("required") or []:
+        if not isinstance(entry, dict) or entry.get("state") not in ("missing", "empty"):
+            continue
+        path = str(entry.get("path") or "deliverable")
+        code = ("DELIVERABLE_MISSING" if entry["state"] == "missing"
+                else "DELIVERABLE_EMPTY")
+        message = ("Required deliverable is missing: " + path
+                   if code == "DELIVERABLE_MISSING"
+                   else "Required deliverable is empty: " + path)
+        findings.append({
+            "id": uuid.uuid4().hex,
+            "code": code,
+            "severity": "critical",
+            "message": message,
+            "evidenceRefs": [path],
+            "status": "open",
+            "location": path,
+            "issue": message,
+            "advice": "补充该交付物后再运行审查。",
+        })
+    return findings
+
+
+def _fingerprint(state, v, level, format_checks):
+    refs = provenance_refs(state, v) if isinstance(state, dict) else []
+    return review_fingerprint(v, level, format_checks, refs)
+
+
+def find_reusable(state, v, level, format_checks):
+    """Return a completed identical review that can be reused instead of rerunning."""
+    if not isinstance(v, dict):
+        return None
+    expected = _fingerprint(state, v, level, format_checks)
+    current_version = REVIEWER_VERSION_DEEP if level == "deep" else REVIEWER_VERSION_QUICK
+    candidates = []
+    if isinstance(v.get("reviewer"), dict):
+        candidates.append(v["reviewer"])
+    candidates.extend(reversed(list(v.get("reviewer_history") or [])))
+    for item in candidates:
+        if (isinstance(item, dict) and item.get("status") == "completed"
+                and item.get("versionId") == v.get("id")
+                and item.get("sha") == v.get("sha")
+                and (item.get("level") or item.get("reviewLevel")) == level
+                and item.get("reviewerSpecialistVersion") == current_version
+                and item.get("reviewFingerprint") == expected):
+            return item
+    return None
+
+
+def reuse_result(reused, job, level, model_name, started, finished):
+    fields = {k: job[k] for k in ("artifactId", "artifactVersionId",
+                                  "artifactContentHash", "artifactLogicalName",
+                                  "checkpointId", "sessionId")
+              if job.get(k) is not None}
+    result = {k: v for k, v in reused.items()
+              if k not in ("startedAt", "finishedAt", "elapsed", "reusedFromReviewId")}
+    result.update({
+        "id": job["id"] if isinstance(job, dict) else uuid.uuid4().hex,
+        "versionId": reused.get("versionId"),
+        "sha": reused.get("sha"),
+        "level": level,
+        "reviewLevel": level,
+        "status": "completed",
+        "model": model_name,
+        "startedAt": started,
+        "finishedAt": finished,
+        "elapsed": round(max(0, finished - started), 3),
+        "createdAt": iso_time(started),
+        "reusedFromReviewId": reused.get("id"),
+        **fields,
+    })
+    return result
+
+
 def start_job(state, v, level, model_name, *, checkpoint_id=None, session_id=None):
     if level not in LEVELS:
         raise ReviewError("不支持的审查方式。")
@@ -737,9 +823,14 @@ async def run_model(state, v, level, model_name, job=None):
     if level not in LEVELS:
         raise ReviewError("不支持的审查方式。")
     checks = job.get("formatChecks") if isinstance(job, dict) else None
-    messages = build_messages(state, v, level, checks)
-    model = assist.configured_model(model_name)
+    format_checks = checks if checks is not None else precheck(state, v)
     started = job.get("startedAt", time.time()) if isinstance(job, dict) else time.time()
+    reused = find_reusable(state, v, level, format_checks)
+    if reused:
+        finished = time.time()
+        return reuse_result(reused, job, level, model_name, started, finished)
+    messages = build_messages(state, v, level, format_checks)
+    model = assist.configured_model(model_name)
     try:
         async with asyncio.timeout(LEVELS[level]["timeout"]):
             reply = await model.invoke(messages)
@@ -752,8 +843,12 @@ async def run_model(state, v, level, model_name, job=None):
         raise ReviewError("Reviewer 返回格式无法解析，请重试。")
     parsed = parse(content, level)
     finished = time.time()
-    format_checks = checks if checks is not None else precheck(state, v)
     extra = reviewer_fields(state, v, level, started, finished, format_checks, parsed)
+    comp = extra.get("completeness") or {}
+    delivery = deliverable_findings(comp)
+    if delivery:
+        parsed["findings"] = list(parsed.get("findings") or []) + delivery
+        parsed["decision"] = "REVISE_AND_RETRY"
     if isinstance(job, dict):
         if job.get("checkpointId"):
             extra["checkpointId"] = job["checkpointId"]

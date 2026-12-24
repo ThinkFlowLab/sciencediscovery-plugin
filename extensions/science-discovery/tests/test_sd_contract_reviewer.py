@@ -240,3 +240,57 @@ class SDCheckpointFeedbackContract(unittest.TestCase):
                                                "warning": 0})
         self.assertEqual(feedback["findings"][0]["severity"], "critical")
         self.assertEqual(feedback["status"], "ready")
+
+
+class SDReviewReuseAndDelivery(unittest.TestCase):
+    def test_identical_completed_review_is_reused_by_fingerprint(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        v = version(1, "结果提升 10% [sourcefile1]。")
+        state = dict(active=0, versions=[v], branches=[dict(name="Q", notes=[])])
+        job1 = reviewer.start_job(state, v, "quick", "local", checkpoint_id="cp-1")
+        async def invoke(messages):
+            return SimpleNamespace(finish_reason="stop", content=json.dumps({
+                "decision": "ACCEPT_AND_PROCEED", "summary": "ok", "findings": []}))
+        with patch.object(reviewer.assist, "configured_model",
+                          return_value=SimpleNamespace(invoke=invoke)):
+            first = asyncio.run(reviewer.run_model(state, v, "quick", "local", job1))
+        v["reviewer"] = first
+        job2 = reviewer.start_job(state, v, "quick", "local", checkpoint_id="cp-2")
+        called = []
+        async def should_not_model(messages):
+            called.append(True)
+            raise AssertionError("model should not be called on reuse")
+        with patch.object(reviewer.assist, "configured_model",
+                          return_value=SimpleNamespace(invoke=should_not_model)):
+            second = asyncio.run(reviewer.run_model(state, v, "quick", "local", job2))
+        self.assertEqual(called, [])
+        self.assertEqual(second["reusedFromReviewId"], first["id"])
+        self.assertEqual(second["id"], job2["id"])
+        self.assertEqual(second["decision"], "ACCEPT_AND_PROCEED")
+        self.assertEqual(second["checkpointId"], "cp-2")
+        self.assertEqual(second["reviewFingerprint"], first["reviewFingerprint"])
+
+    def test_missing_deliverable_adds_sd_finding_and_requires_revision(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        v = version(1, "报告正文。", file="report.md",
+                    requiredDeliverables=["report.md", "out/missing.csv"])
+        state = dict(active=0, versions=[v], branches=[dict(name="Q", notes=[])])
+        job = reviewer.start_job(state, v, "quick", "local")
+        async def invoke(messages):
+            return SimpleNamespace(finish_reason="stop", content=json.dumps({
+                "decision": "ACCEPT_AND_PROCEED", "summary": "内容完整", "findings": []}))
+        with patch.object(reviewer.assist, "configured_model",
+                          return_value=SimpleNamespace(invoke=invoke)):
+            result = asyncio.run(reviewer.run_model(state, v, "quick", "local", job))
+        self.assertEqual(result["decision"], "REVISE_AND_RETRY")
+        self.assertEqual(result["completeness"]["status"], "incomplete")
+        finding = next(f for f in result["findings"]
+                       if f["code"] == "DELIVERABLE_MISSING")
+        self.assertEqual(finding["severity"], "critical")
+        self.assertEqual(finding["status"], "open")
+        self.assertIn("out/missing.csv", finding["message"])
+        self.assertTrue(finding["evidenceRefs"])
