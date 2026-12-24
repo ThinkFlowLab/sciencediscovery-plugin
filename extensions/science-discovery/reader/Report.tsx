@@ -18,22 +18,11 @@ type Open = (ref:Reference, version:number)=>void;
 
 function Body({slot,snapshot,open}:{slot:any;snapshot:Snapshot;open:Open}) {
   const refs=snapshot.references;
-  // A new handler makes the upstream Markdown renderer remount every chip.
-  // Stable handlers preserve the original focus target behind a dialog.
+  // SD Desktop renders report citations as inline chips in the document; there
+  // is no separate reference list beside the report.
   const choose=useCallback((ref:Reference)=>open(ref,snapshot.version),[open,snapshot.version]);
-  return <>
-    <DocumentPreview slot={{...slot,references:snapshot.inline?refs:[]}} expanded={true}
-      onExpand={()=>{}} onReferenceClick={choose}/>
-    <section className="sd-refs">
-      <strong>引用与输入</strong><small>　v{snapshot.version} 保存时的记录</small>
-      {snapshot.limited && <p>部分上游引用超出预览容量，可从成果列表单独打开。</p>}
-      {refs.map(ref=><button type="button" key={ref.label} data-ref-id={ref.id} onClick={()=>choose(ref)}>
-        <span>{ref.kind==="evidence"?"证据 "+ref.label.slice(8):ref.kind==="sourcefile"?"文件 v"+ref.version:"输入 v"+ref.version}</span>
-        <span>{ref.paper?.title || ref.filename || ref.error || ref.text}</span>
-        <span aria-hidden>›</span>
-      </button>)}
-    </section>
-  </>
+  return <DocumentPreview slot={{...slot,references:snapshot.inline?refs:[]}} expanded={true}
+    onExpand={()=>{}} onReferenceClick={choose}/>;
 }
 
 function Details({item,version,close,nested,open}:Layer & {close:()=>void;nested?:Snapshot;open:Open}) {

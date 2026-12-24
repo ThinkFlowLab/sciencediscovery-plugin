@@ -3883,6 +3883,49 @@ class Research:
             await ops.ui.render(UiRenderInput(target))
         return await next_handler(event)
 
+    async def graph_control(self, ops, key):
+        from . import memory
+
+        ref = graph_setting(ops)
+        pref = await recovery.get(ops, ref)
+        off = pref.exists and pref.value.get("disabled")
+        sid = self.sid(ops)
+        if key == "graph_probe":
+            if off:
+                return
+            data = memory.snapshot(unpack(await recovery.get(ops, STATE)))
+            try:
+                async with asyncio.timeout(20):
+                    graph = await runtime_client.one("memory_graph", data)
+                nodes, edges = graph["nodes"], graph["edges"]
+                if not isinstance(nodes, list) or not nodes or not isinstance(edges, list):
+                    raise ValueError("invalid graph")
+                msg = f"本会话 · {len(nodes)} 个节点 · {len(edges)} 条关系"
+                if graph.get("runtimeVersion"):
+                    msg += " · " + runtime_client.runtime_label(graph)
+                if not edges:
+                    msg += "。添加证据或生成成果后会显示关联。"
+                ok = True
+                status = "正常"
+            except Exception:
+                msg = "图谱检查失败。请在 MCP 管理中检查 sdresearch 连接后重试。"
+                ok = False
+                status = "不可用"
+            if len(self.graph_checks) >= 64:
+                self.graph_checks.pop(next(iter(self.graph_checks)))
+            self.graph_checks[sid] = (
+                pref.version, lab.digest(json.dumps(data, sort_keys=True)),
+                text(time.strftime("%H:%M:%S · ") + msg, type="success" if ok else "danger", size="small"),
+                status,
+            )
+        else:
+            result = await recovery.put(ops, ref, {"disabled": key == "graph_disable"},
+                                        expected_version=pref.version)
+            if not getattr(result, "is_set", True):
+                raise RuntimeError("图谱设置已变化，请刷新后重试。")
+            self.graph_checks.pop(sid, None)
+        await self.render_targets(ops, [(PANEL, "notebook")])
+
     async def open_reader(self, ops, target):
         await ops.ui.render(UiRenderInput(target))
 
@@ -3934,6 +3977,8 @@ class Research:
             if (check and check[0] == pref.version and
                     check[1] == lab.digest(json.dumps(memory.snapshot(state), sort_keys=True))):
                 state["_graph_result"] = check[2]
+                if len(check) > 3:
+                    state["_memory_status"] = check[3]
         url = files = preview = fresh = None
         if req.target.instance_key == "reader":
             key = (ops.session_context.metadata.get("user_id", ""), req.target.key)
