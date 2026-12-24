@@ -53,7 +53,7 @@ async def invoke(host, ops, turn, name, args):
     pref = await recovery.get(ops, graph_setting(ops))
     if pref.exists and pref.value.get("disabled"):
         return dict(error="graph_disabled")
-    state = unpack(await recovery.get(ops, STATE))
+    state = unpack(await recovery.snapshot_or_get(ops, turn, STATE))
     files = await uploads(ops)
     if not active():
         return dict(error="inactive_tool_context")
