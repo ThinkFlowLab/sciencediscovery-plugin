@@ -5,7 +5,7 @@ import asyncio, json, re, logging
 from contextvars import ContextVar, copy_context
 from dataclasses import replace
 import time
-from . import assist, conversation, experiment, ideas, programs, setup_sd
+from . import assist, conversation, experiment, ideas, programs, setup_sd, evolve_algorithms as algorithms
 from openjiuwen.core.events.builtins.event_types.tool_register import ToolRegisterSpec
 from openjiuwen.core.foundation.tool import ToolCard
 
@@ -97,7 +97,7 @@ SPECS = {
             "metric": string(48),
             "direction": {"type":"string","enum":["maximize","minimize"]},
             "statement": string(2000),
-            "algorithm": {"type": "string", "enum": ["puct", "openevolve"]},
+            "algorithm": {"type": "string", "maxLength": 64},
             "expansions": {"type": "integer", "minimum": 1, "maximum": programs.MAX_EXPANSIONS},
             "workers": {"type": "integer", "minimum": 1, "maximum": programs.MAX_WORKERS},
             "manifestPath": string(260),
@@ -335,6 +335,11 @@ async def register(ops, *, runner_only=False):
     for name, (desc, props, required) in SPECS.items():
         if runner_only and name != "run_shell":
             continue
+        card_props = dict(props)
+        if name == "create_evolve_run":
+            card_props["algorithm"] = {
+                "type": "string", "enum": algorithms.names(), "maxLength": 64,
+            }
         try:
             await ops.tool.register(
                 ToolRegisterSpec(
@@ -345,7 +350,7 @@ async def register(ops, *, runner_only=False):
                         description=desc,
                         input_params={
                             "type": "object",
-                            "properties": props,
+                            "properties": card_props,
                             "required": required,
                             "additionalProperties": False,
                         },
@@ -545,8 +550,9 @@ async def session_lookup(ops, name, args):
         except (AttributeError, ValueError, OSError, RuntimeError):
             model = None  # Still expose conservative limits when no model is selected.
         policy = assist.generation_policy(binding.get("writerRoute"), {k:v for k,v in args.items() if v is not None})
-        ceilings = {alg: cap if policy["thinking"] != "disabled" else 16000
-                    for alg, cap in programs.EXTENDED.items()}
+        ceilings = {alg: (algorithms.tokens(alg, extended=True)
+                          if policy["thinking"] != "disabled" else algorithms.tokens(alg, extended=False))
+                    for alg in algorithms.names()}
         thinking = dict(effective=policy["thinking"])
         if "thinkingEffort" in policy:
             thinking["effort"] = policy["thinkingEffort"]
@@ -557,7 +563,7 @@ async def session_lookup(ops, name, args):
             totalTokenCap=programs.RUN_TOKENS, maxSeconds=7200,
             expansionCeiling={a: min(programs.MAX_EXPANSIONS, programs.RUN_TOKENS // n)
                               for a, n in ceilings.items()},
-            algorithms=["puct", "openevolve"],
+            algorithms=algorithms.names(),
             maxExpansions=dict(codec=12, text=3, program=programs.MAX_EXPANSIONS),
             maxProgramWorkers=programs.MAX_WORKERS, minExpansionsPerParallelWorker=4,
             maxModelCalls=dict(
@@ -570,7 +576,7 @@ async def session_lookup(ops, name, args):
             timeoutSeconds=7200, modelTimeoutSeconds=900 if policy["thinking"] != "disabled" else 120,
             extendedProgram={a: experiment.programs.budget(dict(
                 kind="program", algorithm=a, extended=True
-            )) for a in experiment.programs.EXTENDED},
+            )) for a in algorithms.names()},
             active=experiment.summary(d),
             note="Local ceilings only. Provider balance is unknown.",
         )
@@ -785,8 +791,12 @@ async def invoke(host, ops, name, args):
         if repair:
             statement = d["objective"]
         alg = d["algorithm"] if repair else args.get("algorithm", experiment.preferred_algorithm(s))
-        if not (path or statement) or alg not in ("puct", "openevolve"):
+        if not (path or statement):
             return dict(error="需要 statement 或项目内 manifestPath，以及受支持的算法")
+        canonical = algorithms.canonical(alg)
+        if canonical is None:
+            return dict(error=experiment.unknown_algorithm(alg))
+        alg = canonical
         if d and d["status"] == "design" and d.get("objective"):
             if (
                 d.get("input") != path

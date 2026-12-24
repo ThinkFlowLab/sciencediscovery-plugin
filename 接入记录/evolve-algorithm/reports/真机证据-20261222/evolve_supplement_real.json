@@ -1,0 +1,210 @@
+{
+  "version_query": [
+    [
+      "science.discovery.brand",
+      "0.9.245",
+      "success"
+    ],
+    [
+      "science.discovery.research",
+      "0.9.245",
+      "success"
+    ]
+  ],
+  "branch_edit": {
+    "before_rounds": 1,
+    "chat": [
+      "自定义实验需要逐步确认。修改文件后请重新发送实验清单。"
+    ],
+    "after_rounds": 1,
+    "status": "design",
+    "step": 1
+  },
+  "flow": [
+    {
+      "msg": "确认检查点 1",
+      "chat": [
+        "bwrap · 两次基线复评 mae 越低越好，实测 2.25。无效候选已拒绝。探索、复评、测试各分配 4、4、2 个分片，种子 0。"
+      ],
+      "status": "design",
+      "step": 2,
+      "rounds": 1
+    },
+    {
+      "msg": "确认检查点 2",
+      "chat": [
+        "openevolve · 最多 1 次扩展 · 1 个工作器。使用项目候选，不调用额外模型。确认后在隔离环境运行。"
+      ],
+      "status": "design",
+      "step": 3,
+      "rounds": 1
+    },
+    {
+      "msg": "确认检查点 3",
+      "chat": [
+        "测试分片 · mae 基线 2.5 → 优选 0（越低越好）。复评分最高为 #1。 项目候选 · 已评测 1 个新候选 · 模型调用 0 次。 归一化得分达到目标，搜索结束。复评指标为 0，仅代表本组样本与评分规则下的结果。建议用独立参照和新样本复核。"
+      ],
+      "status": "done",
+      "step": 4,
+      "rounds": 1
+    }
+  ],
+  "flow_final": {
+    "status": "done",
+    "rounds": 1,
+    "job_method": "open",
+    "winner": 1,
+    "evaluated": null
+  },
+  "flow_panel_tail": [
+    "基线",
+    "2.5",
+    "优选 #1",
+    "0",
+    "变化",
+    "-100.00%",
+    "指标越低越好",
+    "搜索回放",
+    "成果溯源",
+    "复评 · 归一化得分",
+    "已尝试 1 / 1",
+    "新候选计分 1 · 未计分 0",
+    "归一化得分达到目标，搜索结束。复评指标为 0，仅代表本组样本与评分规则下的结果。建议用独立参照和新样本复核。",
+    "baseline.py",
+    "试跑 MAE ↓  2.25",
+    "0.8875",
+    "候选 1",
+    "复评 MAE ↓  0",
+    "优选",
+    "1",
+    "本地执行 · 未调用模型 · sdresearch 0.9.245 · 宿主直连",
+    "历史实验",
+    "v1 · OpenEvolve",
+    "留出 mae  2.5 → 0",
+    "按给定数列预测下一项，比较零增长基线与线性外推的平均绝对误差"
+  ],
+  "replay_action_present": true,
+  "reader_after_replay": {
+    "present": true,
+    "root_component": "Panel",
+    "target": {
+      "scope": "session",
+      "slot_id": "conversation.panel.right",
+      "package_id": "science.discovery.research",
+      "instance_key": "reader",
+      "session_id": "web_1a29db5b42d_7205a895e853"
+    },
+    "texts": [
+      "当前会话",
+      "1 个分支 · 0 条证据 · 1 版成果",
+      "查看会话图谱",
+      "打开本地文件",
+      "在「科研笔记 → 成果」中选择版本，或点击聊天里的「用 SD 预览」。"
+    ]
+  },
+  "stop": {
+    "observation": {
+      "panel": "研究树 | Evolve | 成果 | 预览 | 文献 | 图谱 | 实验进展 | 慢速候选停止测试：比较线性预测的平均绝对误差 | 运行与结果 | 步骤 4 / 4 | OpenEvolve 已启动，已评估 1 / 4 个新候选。 | 在主对话逐步确认 · 最多扩展 4 次 | 复评 · 归一化得分 | 新候选 1 / 4 | baseline.py | 试跑 MAE ↓  2 | 0.933333333 | 候选 1 | 复评 MAE ↓  8.25 | 0.725",
+      "progress_len": 2,
+      "iter": 12
+    },
+    "pre_stop_panel_excerpt": "研究树 | Evolve | 成果 | 预览 | 文献 | 图谱 | 实验进展 | 慢速候选停止测试：比较线性预测的平均绝对误差 | 运行与结果 | 步骤 4 / 4 | OpenEvolve 已启动，已评估 1 / 4 个新候选。 | 在主对话逐步确认 · 最多扩展 4 次 | 复评 · 归一化得分 | 新候选 1 / 4 | baseline.py | 试跑 MAE ↓  2 | 0.933333333 | 候选 1 | 复评 MAE ↓  8.25 | 0.725",
+    "status": "cancelled",
+    "step": 4,
+    "post_panel": [
+      "研究树",
+      "Evolve",
+      "成果",
+      "预览",
+      "文献",
+      "图谱",
+      "实验进展",
+      "慢速候选停止测试：比较线性预测的平均绝对误差",
+      "已取消",
+      "步骤 4 / 4",
+      "已取消本次实验。",
+      "在主对话逐步确认 · 最多扩展 4 次",
+      "保留了 1 个已计分候选。可在主对话点「选基线」重新验证。",
+      "重新验证",
+      "确认前不会启动搜索。",
+      "复评 · 归一化得分",
+      "新候选 1 / 4",
+      "baseline.py",
+      "试跑 MAE ↓  2",
+      "0.933333333",
+      "候选 1",
+      "复评 MAE ↓  8.25",
+      "0.725"
+    ]
+  },
+  "branch_edit_puct": {
+    "edit": {
+      "before": "openevolve",
+      "chat": [
+        "已读取 PUCT 实验清单。请核对目标和代码，确认后试跑基线。\n\n按给定数列预测下一项，比较零增长基线与线性外推的平均绝对误差"
+      ],
+      "after": "puct",
+      "error": null,
+      "step": 1
+    },
+    "flow": [
+      {
+        "msg": "确认检查点 1",
+        "chat": [
+          "bwrap · 两次基线复评 mae 越低越好，实测 2.25。无效候选已拒绝。探索、复评、测试各分配 4、4、2 个分片，种子 0。"
+        ],
+        "algorithm": "puct",
+        "status": "design",
+        "step": 2
+      },
+      {
+        "msg": "确认检查点 2",
+        "chat": [
+          "puct · 最多 1 次扩展 · 1 个工作器。使用项目候选，不调用额外模型。确认后在隔离环境运行。"
+        ],
+        "algorithm": "puct",
+        "status": "design",
+        "step": 3
+      },
+      {
+        "msg": "确认检查点 3",
+        "chat": [
+          "测试分片 · mae 基线 2.5 → 优选 0（越低越好）。复评分最高为 #1。 项目候选 · 已评测 1 个新候选 · 模型调用 0 次。 归一化得分达到目标，搜索结束。复评指标为 0，仅代表本组样本与评分规则下的结果。建议用独立参照和新样本复核。"
+        ],
+        "algorithm": "puct",
+        "status": "done",
+        "step": 4
+      }
+    ],
+    "final": {
+      "status": "done",
+      "algorithm": "puct",
+      "job_method": "puct",
+      "winner": 1
+    }
+  },
+  "replay_click": {
+    "action": [
+      "0.0.4.0",
+      "ui.click",
+      "ed_replay",
+      "搜索回放"
+    ],
+    "dispatch_ok": true,
+    "state": {
+      "reader": "@experiment",
+      "replay_id": "c0fd999573a9491b8d12e61789e6a254",
+      "page": "evolve"
+    },
+    "reader": {
+      "present": true,
+      "component": "Iframe",
+      "texts": [],
+      "props": {
+        "title": "SD 阅读器",
+        "src": "/extension-assets/_agent/WyIiLCJ3ZWJfMWEyOWRiNWI0MmRfNzIwNWE4OTVlODUzIiwiIl0/8m9ixH4tpGltVuOb8bJwzZcawFfPrvK5q8ScTTgZTI8/index.html",
+        "icon": "file-text"
+      }
+    }
+  }
+}

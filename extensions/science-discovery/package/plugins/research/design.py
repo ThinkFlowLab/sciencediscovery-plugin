@@ -3,7 +3,7 @@ import ast
 import json
 import math
 import re
-from . import lab, programs
+from . import lab, programs, evolve_algorithms as algorithms
 
 INSTRUCTIONS = """You design a reproducible programming experiment. Start with the shortest correct baseline, not an optimized solution. Leave algorithm improvements to the approved search. Keep the design compact (aim for 10 lines of baseline, 30 of evaluator). Do not enumerate alternative designs. Respect prohibited libraries and the requested function signatures. For self-contained algorithm tasks, generate a deterministic test distribution per shard unless the user requires a particular dataset. Label generated data as test inputs; never present them as measurements. Return ONLY a JSON object with fields
 contract (concise task, candidate Python signature, input domain, metric and limits in Chinese),
@@ -62,7 +62,11 @@ async def generate(ops, s, goal, *, number=None, rounds=3, algorithm=None, skill
         raise programs.ExperimentError("已有任务运行中，请在结束后设计实验。")
     anchor = link(s, number) if number is not None else None
     subject = (anchor["hypothesis"] + "\n" if anchor else "") + goal.strip()
-    if not subject or len(subject) > 1800 or type(rounds) is not int or not 1 <= rounds <= programs.MAX_EXPANSIONS or algorithm not in ("puct", "openevolve"):
+    if algorithm is None or algorithms.canonical(algorithm) is None:
+        raise programs.ExperimentError(
+            "未知算法 " + str(algorithm) + "。可用算法：" + "、".join(algorithms.names()) + "。")
+    algorithm = algorithms.canonical(algorithm)
+    if not subject or len(subject) > 1800 or type(rounds) is not int or not 1 <= rounds <= programs.MAX_EXPANSIONS:
         raise programs.ExperimentError("请给出明确、简短、可独立验证的计算目标。")
     split = programs.split_rules(dict(split=programs.TUTORIAL if split is None else split))["split"]
     count = sum(split[key] for key in ("rolloutShards", "gateShards", "testShards"))
@@ -117,6 +121,10 @@ def prepare(s, subject, draft, name, rounds, workers, algorithm, anchor, workflo
     """Both the agent's create_evolve_run and the one-sentence designer stop at review."""
     from . import experiment
     programs.parallelism(rounds, workers)
+    if algorithm is None or algorithms.canonical(algorithm) is None:
+        raise programs.ExperimentError(
+            "未知算法 " + str(algorithm) + "。可用算法：" + "、".join(algorithms.names()) + "。")
+    algorithm = algorithms.canonical(algorithm)
     d = experiment.create(s, subject, dict(algorithm=algorithm))
     d.pop("invalid_budget", None)
     d.pop("error", None)
@@ -254,7 +262,7 @@ def history(state):
     for job in reversed(state.get("experiments", [])):
         v = versions.get(job.get("version"))
         record = (v or {}).get("judgment") or {}
-        if (job.get("id") and job.get("method") in ("puct", "open")
+        if (job.get("id") and algorithms.from_method(job.get("method")) is not None
                 and job.get("files") and job.get("nodes")
                 and (job.get("test") or (job.get("testGate") and job.get("gateCheck")))
                 and record.get("id") == job["id"] and record.get("sample")
@@ -306,7 +314,7 @@ async def from_history(ops, state, run_id, index):
             or programs.card(meta, evaluator)["hash"] != record["scorecard"]
             or any(meta[k] != job[k] for k in ("metric", "direction"))):
         raise programs.ExperimentError("评估器或评分规则已变化，请重新提交清单。")
-    meta.update(algorithm="puct" if job["method"] == "puct" else "openevolve",
+    meta.update(algorithm=algorithms.from_method(job["method"]) or job["method"],
                 objective=job["objective"], link=anchor)
     return _fork(state, meta, version, candidate, evaluator, selected=index == job["winner"])
 

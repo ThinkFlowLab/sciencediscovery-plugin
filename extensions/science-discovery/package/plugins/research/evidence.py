@@ -1,5 +1,6 @@
 """Portable, inert workspace evidence in the SD Research Package format."""
 
+from . import evolve_algorithms as algorithms
 from datetime import datetime, timezone
 from hashlib import sha256
 from io import BytesIO
@@ -161,7 +162,8 @@ def export_title(state, reproduce=None):
     if title != "主问题" or not reproduce:
         return title
     meta = reproduce[1]
-    method = {"open": "OpenEvolve", "puct": "PUCT"}.get(meta["method"], "Evolve")
+    from . import evolve_algorithms as algorithms
+    method = algorithms.label_for_method(meta["method"], "Evolve")
     return f"{method} · {meta['metric']} · v{meta['version']} · {meta['runId'][:8]}"
 
 
@@ -212,7 +214,7 @@ def project_action(v):
     name = job.get("sample")
     if (v.get("cut") or v.get("file") != "candidate.py"
             or not (job.get("test") or (job.get("testGate") and job.get("gateCheck")))
-            or job.get("method") not in ("puct", "open")
+            or algorithms.from_method(job.get("method")) is None
             or not isinstance(name, str) or name not in hashes
             or not re.fullmatch("[0-9a-f]{32}", job.get("id", ""))
             or not isinstance(v.get("text"), str)):

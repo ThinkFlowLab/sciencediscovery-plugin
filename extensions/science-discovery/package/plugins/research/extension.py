@@ -7,7 +7,7 @@ import threading
 
 from . import prompt_sd, runtime_client, artifacts, agent_tools, output_files
 from . import lab, diagram, setup_sd, structures, assist, composer
-from . import recovery, quick_review, sd_runner
+from . import recovery, quick_review, sd_runner, evolve_algorithms as algorithms
 import asyncio, uuid, logging, time, math
 import json
 import re
@@ -358,7 +358,7 @@ def composer_controls(state):
                 source = f"节点 {old['link']['number']}" if old.get("link") else old["metric"]
                 choices.append((old["id"], f"中止 {i} · {experiment.algorithm(old)} · {source} · {len(nodes)} 个候选"))
             for v, j in sources:
-                method = "PUCT" if j["method"] == "puct" else "OpenEvolve"
+                method = experiment.method_label(j["method"])
                 choices.append((j["id"], f"v{v['id']} · {method} · {j['metric']}"))
             caption = f"v{origin[0]['id']}" if origin else "选基线"
             if archived:
@@ -383,13 +383,13 @@ def composer_controls(state):
                 line = row(*picks, simple("返回", "ed_back_" + d["id"]), gap="none", wrap=True)
                 return column(line, muted(d["fork_error"]), gap="sm") if d.get("fork_error") else line
         if not d or not d["step"]:
-            alg = "OpenEvolve" if experiment.preferred_algorithm(state) == "openevolve" else "PUCT"
+            alg = algorithms.display(experiment.preferred_algorithm(state))
             auto = d.get("auto") if d else state.get("next_auto")
             picks.append(
                 menu(
                     "ed_algorithm",
                     "搜索算法",
-                    [("puct", "PUCT"), ("openevolve", "OpenEvolve")],
+                    algorithms.choices(),
                     text(alg, size="small"),
                 )
             )
@@ -555,7 +555,7 @@ def metrics(*pairs):
 
 def experiment_history_row(job):
     goal = lab.experiment_goal(job)
-    method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
+    method = experiment.method_label(job["method"])
     number = (job.get("link") or {}).get("number")
     label = DELIVERY_LABELS.get(job.get("deliverySkipped"))
     if not label:
@@ -690,7 +690,7 @@ def node_measurement(state, tree, node, run):
     version = run["version"]
     if not job:
         return text(f"实测记录 v{version} · " + run["summary"])
-    method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
+    method = experiment.method_label(job["method"])
     heading = section(f"节点实验 v{version} · {method}", action(
         "查看溯源", f"cv_trace_{version}", type="link", openPanel="notebook"))
     test = job.get("test")
@@ -751,7 +751,7 @@ def source_actions(v, materials):
 
 
 def judgment_trace(job, expanded, version=None, materials=None):
-    method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
+    method = experiment.method_label(job["method"])
     kind = "codec" if "holdout" in job else "program" if "test" in job else "text"
     design = dict(kind=kind, status="done", direction=job.get("direction"), metric=job.get("metric"))
     summary = None
@@ -1640,8 +1640,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
     if page == "evolve":
         d = state.get("design")
         if not d or not d["step"]:
-            engine = "OpenEvolve" if experiment.preferred_algorithm(state) == "openevolve" else "PUCT"
+            engine = algorithms.display(experiment.preferred_algorithm(state))
             auto = d.get("auto") if d else state.get("next_auto")
+            registry = algorithms.infos()
             blocks = [
                 section("实验进展", tag("等待任务" if mode == "evolve" else "尚未开始", "default")),
                 card(column(
@@ -1649,6 +1650,22 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     section("检查点", text("文本和压缩自动运行" if auto else "逐步确认")),
                     muted("程序实验需要逐步确认。实际运行后，这里会显示候选和评分。"),
                 )),
+                card(column(
+                    section("已注册算法", muted(f"{len(registry)} 个")),
+                    *[
+                        row(
+                            text(item["label"], strong=True),
+                            muted(item["description"] or item["name"]),
+                            muted(
+                                f"单次上限 {item['quietTokens']:,} / {item['extendedTokens']:,} tokens（思考关/开）"
+                            ),
+                            wrap=True,
+                        )
+                        for item in registry
+                    ],
+                    gap="sm",
+                )),
+                muted("算法可在「搜索算法」切换，或用 /evolve-design --algorithm <name> 指定。"),
                 muted("在主对话描述目标、约束和评分方法，或发送「实验清单：work/run.json」。"
                       if mode == "evolve" else "在主对话发送「程序演进实验」开始设计。"),
             ]
@@ -3415,13 +3432,14 @@ def update(state, key, value):
     if key == "ed_board":
         state["page"] = "evolve"
         return True
-    if key == "ed_algorithm" and value in ("puct", "openevolve"):
+    if key == "ed_algorithm" and isinstance(value, str) and algorithms.is_registered(value):
         d = state.get("design")
         if d and d.get("step"):
             return False
-        state["algorithm"] = value
+        canonical = algorithms.canonical(value)
+        state["algorithm"] = canonical
         if d:
-            d["algorithm"] = value
+            d["algorithm"] = canonical
         return True
     if key == "ed_confirm":
         d = state.get("design")
@@ -3439,7 +3457,9 @@ def update(state, key, value):
         if key == "ed_new" or not d:
             d = experiment.create(state, "")
         if key == "ed_algo":
-            state["algorithm"] = "openevolve" if d["algorithm"] == "puct" else "puct"
+            order = algorithms.names()
+            current = algorithms.canonical(d.get("algorithm", "auto")) or order[0]
+            state["algorithm"] = order[(order.index(current) + 1) % len(order)] if order else current
             d["algorithm"] = state["algorithm"]
         return True
     if key == "ed_trace":

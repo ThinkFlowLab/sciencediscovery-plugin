@@ -153,7 +153,7 @@ def verify():
         runpy.run_path(str(HERE / script))
     from research import engines, ideas
 
-    for name in ("puct", "openevolve"):
+    for name in engines.names():
         engines.load(name)
     ideas.effective_settings(ideas.config({}))
 

@@ -578,7 +578,8 @@ async def check_tools(rpc, name):
         version = json.loads((PACKAGE / "manifest.json").read_text(encoding="utf-8"))[
             "package"
         ]["version"]
-        for algorithm in ("puct", "openevolve", "idea-tree"):
+        from . import engines
+        for algorithm in [*engines.names(), "idea-tree"]:
             answer = await rpc(
                 "mcp_app.call_tool",
                 dict(
@@ -601,7 +602,8 @@ async def check_tools(rpc, name):
         if not required[name] <= names:
             raise CheckFailed("当前科研服务工具不完整，请重新自检。")
         route = "" if getattr(rpc, "sd_channel", None) else " · 宿主直连"
-        return f"sdresearch {version}{route} · PUCT、OpenEvolve、研究树就绪"
+        ready_names = "、".join(engines.label(n) for n in engines.names())
+        return f"sdresearch {version}{route} · {ready_names}、研究树就绪"
     if name == SERVER and names & SOURCE_SEARCHES:
         return "宿主仍连接旧版文献服务，请完全退出并重启 WorkSwarm 去除重复工具。"
     return f"{len(names)} 个工具可用"
