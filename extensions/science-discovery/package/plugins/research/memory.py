@@ -11,7 +11,7 @@ from .report_refs import cited
 
 def snapshot(state):
     """Expose graph inputs to the local MCP without draft code or model credentials."""
-    data = {k: state[k] for k in ("branches", "versions", "memory_center",
+    data = {k: state[k] for k in ("branches", "versions",
                                   "memory_evidence", "memory_claims",
                                   "experiments") if k in state}
     d = state.get("design") or {}
@@ -407,69 +407,5 @@ def project(state):
             [g.nodes[r.src].props["key"], g.nodes[r.dst].props["key"], r.type]
             for r in g.rels.values()
         ],
-        focus=state.get("memory_center", "b0"),
+        focus="b0",
     )
-
-
-def presentation(state, graph):
-    # Do not include backend tokens, private errors, or conversation IDs.
-    view = dict(graph, scope=[state.get("reader"), state.get("active")])
-    if state.get("reader") == "@memory" and state.get("idea_live"):
-        view["studying"] = True
-    return json.dumps(view, ensure_ascii=False, allow_nan=False).replace("<", r"\u003c")
-
-
-def html(state, graph=None):
-    """Self-contained document for standalone layout tests."""
-    data = presentation(state, graph if graph is not None else project(state))
-    assets = Path(__file__).with_name("assets")
-    shell = (assets / "memory.html").read_text(encoding="utf-8")
-    return (shell.replace("'self'", "'unsafe-inline'")
-            .replace('<link rel="stylesheet" href="memory.css">',
-                     "<style>" + (assets / "memory.css").read_text(encoding="utf-8") + "</style>")
-            .replace('<script src="memory.js"></script>',
-                     "<script>" + (assets / "memory.js").read_text(encoding="utf-8") +
-                     "\nupdateGraph(" + data + ")</script>"))
-
-
-async def publish(ops, data):
-    """Stable session-scoped viewer, one immutable resource per graph revision."""
-    from . import diagram
-
-    shell = await ops.ui.asset_url("memory.html")
-    # WorkSwarm reserves fragment changes for same-document navigation.
-    # Only a host-generated resource handle appears in the URL, never graph text.
-    payload = "receiveGraph(" + json.dumps(data, ensure_ascii=False) + ");"
-    _, resource = await diagram.publish_html(ops, "", {"sd-memory-data.js": payload})
-    return shell + "#" + resource, resource
-
-
-def same_graph(left, right):
-    """Compare visible content, independent of navigation focus or backend version."""
-    return all(left[k] == right[k] for k in ("nodes", "edges"))
-
-
-def merge(graph, sessions):
-    """Join explicitly saved studies by exact source/evidence, never fuzzy names."""
-    nodes = {n["key"]: n for n in graph["nodes"]}
-    edges = list(graph["edges"])
-    root = "saved-studies"
-    nodes[root] = dict(key=root, title="已保存的研究", kind="项目",
-                       detail="只包括当前范围内显式保存的研究快照和当前会话。")
-    edges.append([root, "b0", "当前会话"])
-    for token, label, other in sessions:
-        prefix = token + "/"
-        keys = {}
-        for node in other["nodes"]:
-            old = node["key"]
-            key = old if node["kind"] in ("文献", "证据") else prefix + old
-            keys[old] = key
-            copy = dict(node, key=key)
-            if key != old:
-                copy["title"] = label + " · " + copy["title"]
-            nodes.setdefault(key, copy)
-        nodes[prefix] = dict(key=prefix, kind="快照", title=label, detail="手动保存")
-        edges.extend([[root, prefix, "接续记录"], [prefix, keys["b0"], "研究问题"]])
-        edges.extend([keys[a], keys[b], rel] for a, b, rel in other["edges"] if a in keys and b in keys)
-    unique = [list(edge) for edge in dict.fromkeys(map(tuple, edges))]
-    return dict(nodes=list(nodes.values()), edges=unique, focus=root)

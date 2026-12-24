@@ -172,16 +172,39 @@ class SDButtonChainContract(unittest.IsolatedAsyncioTestCase):
             "get_chain", node_id=claim["claim_id"], kind="viewNope")
         self.assertEqual(unknown.get("code"), "bad_request")
 
-    def test_memory_records_card_exposes_chain_action_and_result(self):
-        state = dict(
-            memory_evidence=[dict(id="ev-1", text="marker A")],
-            memory_claims=[dict(id="claim-1", text="claim A")],
-            _memory_chain=dict(node_id="claim-1", broken=False, reason="reached terminal node ResearchGoal",
-                               chain=[dict(label="Claim", id="claim-1"),
-                                      dict(label="Artifact", id="v1"),
-                                      dict(label="ResearchGoal", id="b0")]),
+
+
+class SDDesktopEvidenceCardContract(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        state = base_state()
+        state["branches"][0]["citations"]["10.1/a · Paper A"].update(
+            abstract="<h4>Results</h4><p>Paper A reports 42% response.</p>",
         )
-        rendered = str(extension.memory_records_card(state))
-        self.assertIn("memory_chain_evidence_ev-1", rendered)
-        self.assertIn("memory_chain_claim_claim-1", rendered)
-        self.assertIn("Claim → Artifact → ResearchGoal", rendered)
+        self.fake = FakeHost(state)
+        patch.dict(os.environ, {"SD_DISABLE_RECOVERY": "1"}).start()
+        patch.object(source_claims, "uploads", AsyncMock(return_value={})).start()
+        self.addCleanup(patch.stopall)
+
+    async def test_paper_evidence_freezes_desktop_card_fields_on_report(self):
+        ev = await self.fake.call(
+            "declare_evidence", content="Paper A reports 42% response.",
+            source_paper_link="10.1/a", locator="abstract",
+            evidence_type="quote")
+        claim = await self.fake.call(
+            "declare_claim", content="Rate was 42%.",
+            cites_evidence_aliases={"evidence1": ev["evidence_id"]})
+        state = self.fake.state
+        lab.save(state, "turn-card", "Report [evidence1]")
+        science_memory.attach_report(state, "req-1", state["versions"][-1])
+        self.fake.state = state
+        from package.plugins.research import report_refs
+        refs = report_refs.reader(state, state["versions"][-1])["references"]
+        ref = next(x for x in refs if x["label"] == "evidence1")
+        self.assertEqual(ref["kind"], "evidence")
+        self.assertEqual(ref["locator"], "abstract")
+        self.assertEqual(ref["evidence_type"], "quote")
+        self.assertIn("Paper A reports 42%", ref["paper"]["abstract"])
+        self.assertEqual(ref["source_kind"], "paper")
+        self.assertEqual(ref["source_label"], "10.1/a · Paper A")
+        self.assertIn("created_at", ref)
+        self.assertEqual(claim["chip_map"]["evidence1"]["id"], ev["evidence_id"])

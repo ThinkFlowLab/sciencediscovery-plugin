@@ -474,26 +474,12 @@ class NativeEntry(unittest.TestCase):
         for disabled in (True,False):
             view=ui.reader_start(self.state,disabled)
             self.assertTrue(validate_root(view).ok)
-            self.assertEqual("查看会话图谱" in str(view),not disabled)
+            self.assertNotIn("查看会话图谱",str(view))
+            self.assertNotIn("图谱",str(view))
             self.assertIn("打开本地文件",str(view))
             self.assertIn("1 条证据",str(view))
             self.assertNotIn("private evidence",str(view))
 
-    def test_resume_only_session_graph_and_existing_branch_or_result(self):
-        from package.plugins.research import recovery
-        self.state.update(reader="@memory",versions=[{"id":4}],export_token="one",
-                          request="old",memory_center="v4")
-        for center in ("v4","b0","b1","v3","@project",None):
-            data=recovery.clean(dict(self.state,memory_center=center))
-            self.assertEqual(data["reader"],"@memory")
-            self.assertEqual(data.get("memory_center"),center if center in ("v4","b0") else None)
-            self.assertNotIn("export_token",data)
-            self.assertNotIn("request",data)
-        for ref in ("@project","@local","@export","@draft","@experiment",4,
-                    {"output":"work/x.txt"}):
-            data=recovery.clean(dict(self.state,reader=ref))
-            self.assertNotIn("reader",data)
-            self.assertNotIn("memory_center",data)
 
     def test_version_trace_uses_test_not_gate_and_keeps_full_precision(self):
         job = dict(test=[6.081162790697674, 2.9610044294644617], method="open", metric="mae",

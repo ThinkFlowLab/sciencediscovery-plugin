@@ -95,7 +95,12 @@ def reader(state, report):
             continue
         item = dict(kind=chip["kind"], label=label,
                     id=str(chip.get("id") or label), text=str(chip.get("text") or ""))
-        for key in ("sha", "version", "filename", "source_label"):
+        for key in (
+            "sha", "version", "filename", "source_label", "source_kind",
+            "source_id", "source_version", "source_filename", "source_mime",
+            "source_text", "locator", "evidence_type", "confidence",
+            "created_at", "paper",
+        ):
             if chip.get(key) is not None and chip.get(key) != "":
                 item[key] = chip[key]
         item["claims"] = [c["text"] for c in report.get("memory_claims", [])

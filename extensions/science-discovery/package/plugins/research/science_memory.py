@@ -122,6 +122,9 @@ def declare_evidence_record(state, args, uploads=None, request_id=None):
             k: paper[k] for k in ("identifier", "title", "doi", "url", "year", "source")
             if isinstance(paper.get(k), (str, int))
         }
+        abstract = paper.get("abstract")
+        if isinstance(abstract, str) and abstract.strip():
+            paper_copy["abstract"] = abstract.strip()[:5000]
     else:
         uploads = uploads or {}
         file_id = args["source_file_id"]
@@ -269,6 +272,23 @@ def attach_report(state, request_id, version):
                     continue
                 item.update(text=record.get("text", ""),
                             source_label=record.get("source_label", ""))
+                for key in ("source_kind", "source_id", "locator", "evidence_type",
+                            "created_at", "paper"):
+                    value = record.get(key)
+                    if value not in (None, "", {}, []):
+                        item[key] = value
+                if record.get("source_kind") == "source_file":
+                    for source in state.get("versions", []):
+                        if (isinstance(source, dict)
+                                and source.get("upload_id") == record.get("source_id")):
+                            item.update(
+                                source_version=source.get("id"),
+                                source_filename=source.get("file") or record.get("source_label"),
+                                source_mime=source.get("source_mime"),
+                            )
+                            if isinstance(source.get("text"), str):
+                                item["source_text"] = source["text"][:5000]
+                            break
             elif chip.get("kind") == "artifact":
                 target = resolve_artifact_version(state, str(chip.get("id", "")))
                 if not target:

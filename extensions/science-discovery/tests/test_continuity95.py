@@ -213,8 +213,3 @@ class StudyGraph(unittest.TestCase):
         g=memory.project(state)
         self.assertEqual(len([e for e in g["edges"] if e[-1]=="检索到"]),2)
         self.assertTrue(any("10.9876/test" in node["detail"] for node in g["nodes"]))
-        self.assertTrue(memory.same_graph(g,dict(g,focus="v1")))
-        self.assertFalse(memory.same_graph(g,dict(g,edges=[])))
-        merged=memory.merge(g,[("id","another",g)])
-        self.assertEqual(len(merged["edges"]),len(set(map(tuple,merged["edges"]))))
-        self.assertTrue(any(x["title"].startswith("another · v1") for x in merged["nodes"]))

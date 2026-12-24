@@ -3,10 +3,13 @@ import {DocumentPreview} from "./views/DocumentPreview";
 import "./report.css";
 
 export type Reference = {
-  kind:"evidence"|"artifact"|"sourcefile"; mime?:string; label:string; id:string; sha:string; text?:string;
+  kind:"evidence"|"artifact"|"sourcefile"|"dbrecord"; mime?:string; label:string; id:string; sha:string; text?:string;
   live?:"present"|"missing"|"ambiguous"; claims?:string[]; version?:number; error?:string; filename?:string; time?:string;
   origin?:string; path?:string[];
-  paper?:{title:string; authors?:string[]; year?:string; identifier:string; source:string; url?:string; doi?:string};
+  evidence_type?:string; locator?:string; confidence?:string; created_at?:string;
+  source_kind?:string; source_id?:string; source_label?:string; source_version?:number;
+  source_filename?:string; source_mime?:string; source_text?:string;
+  paper?:{title:string; authors?:string[]; year?:string; identifier:string; source:string; url?:string; doi?:string; abstract?:string};
 };
 export type Snapshot = {references:Reference[]; version:number; inline:boolean;
   focus?:string; limited?:boolean; linked?:Record<number,Snapshot>};
@@ -80,7 +83,13 @@ function Details({item,version,close,nested,open}:Layer & {close:()=>void;nested
           </div>}
           {item.live==="ambiguous" && <p>分支中有同名记录，请在主对话核对编号。</p>}
           <p>{item.text}</p>
-          <small>{paper?"已收录题录 · 请核对原文":"分支笔记 · 保存时的内容"}</small>
+          {(item.evidence_type || item.locator || item.confidence || item.created_at || item.time) && <dl className="evidence-meta">
+            {item.evidence_type && <div className="evidence-meta-prop"><dt>证据类型</dt><dd>{item.evidence_type}</dd></div>}
+            {item.locator && <div className="evidence-meta-prop"><dt>定位</dt><dd>{item.locator}</dd></div>}
+            {item.confidence && <div className="evidence-meta-prop"><dt>置信度</dt><dd>{item.confidence}</dd></div>}
+            {(item.created_at || item.time) && <div className="evidence-meta-prop"><dt>记录时间</dt><dd>{item.created_at || item.time}</dd></div>}
+          </dl>}
+          <small>{paper?"已收录题录 · 请核对原文":item.source_kind==="source_file"?"已关联来源文件 · 请核对原文":"分支笔记 · 保存时的内容"}</small>
           {item.live==="present" && <p><small>管理这条记忆　·　科研笔记 → 成果 → v{version} → 证据 {item.label.slice(8)}</small></p>}
           {item.claims?.map((t,i)=><blockquote key={i}>用户标注的原句　{t}</blockquote>)}
         </> : item.error ? <p role="alert">{item.error}</p> :
@@ -93,12 +102,20 @@ function Details({item,version,close,nested,open}:Layer & {close:()=>void;nested
       : <>
         {paper ? <section className="sd-paper">
           <small>文献　·　{paper.source}　{paper.year}</small>
+          {paper.title && <h3>{paper.title}</h3>}
           {paper.authors?.length>0 && <p>{paper.authors.join(" · ")}</p>}
           <div>{paper.identifier}</div>
           {paper.doi && <div>DOI　{paper.doi}</div>}
           {paper.url && <p className="sd-url">{paper.url}</p>}
-          <small>本次快照只保存了题录。可复制网址核对原文。</small>
-        </section> : evidence ? <p>证据来自保存报告时的分支，未关联文献题录。</p> :
+          {paper.abstract ? <div className="sd-paper-abstract">
+            {String(paper.abstract).replace(/<[^>]*>/g, " ").split(/\n{2,}/).filter(Boolean).map((part, index) =>
+              <p key={index}>{part.replace(/\s+/g, " ").trim()}</p>)}
+          </div> : <small>本次快照只保存了题录。可复制网址核对原文。</small>}
+        </section> : evidence && item.source_kind === "source_file" ? <section className="sd-paper">
+          <small>来源文件　·　{item.source_mime || "文件快照"}</small>
+          <h3>{item.source_filename || item.source_label || "来源文件"}</h3>
+          {item.source_text ? <pre>{item.source_text}</pre> : <small>报告保存时未缓存文件正文，请在科研笔记中打开来源文件核对。</small>}
+        </section> : evidence ? <p>证据来自保存报告时的分支，未关联文献题录或来源文件。</p> :
           <section><p>{file?"文件快照":"输入"} v{item.version} → 报告 v{version}</p>
           {file && !item.error && <><p>路径　{item.filename}</p><p>媒体类型　{item.mime}</p></>}
           {item.time && <p>{item.time}</p>}{item.origin && <p>接续自 {item.origin}</p>}

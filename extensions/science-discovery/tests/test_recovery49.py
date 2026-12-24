@@ -138,10 +138,6 @@ class Cases(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("</script>Q",canvas.html(s["branches"][0]))
         s["branches"][0]["notes"]=["shared"]
         a=memory.project(s)
-        graph=memory.merge(a,[("s1","saved",a)])
-        self.assertEqual(len([n for n in graph["nodes"] if n["kind"]=="证据"]),1)
-        self.assertEqual(len([n for n in graph["nodes"] if n["kind"]=="问题"]),2)
-        self.assertIn(["s1/","s1/b0","研究问题"],graph["edges"])
 
     def test_partial_does_not_change_live_record(self):
         r=research()["branches"][0]["research"]

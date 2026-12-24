@@ -322,12 +322,3 @@ class EvolveGraphAndChain(unittest.IsolatedAsyncioTestCase):
                     time="2026-12-20T00:00:00+00:00", text=text,
                     sha=lab.digest(text), sources=[], citations=[], path=["Q"])
 
-    def test_memory_records_card_exposes_deleted_state_and_delete_actions(self):
-        state = dict(
-            memory_evidence=[dict(id="ev-1", text="marker A")],
-            memory_claims=[dict(id="claim-1", text="claim A")],
-        )
-        rendered = str(extension.memory_records_card(state))
-        self.assertIn("memory_delete_evidence_ev-1", rendered)
-        self.assertIn("memory_delete_claim_claim-1", rendered)
-        self.assertIn("证据 1 · 主张 1", rendered)

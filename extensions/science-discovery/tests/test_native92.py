@@ -76,9 +76,6 @@ class Native(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(len(r["nodes"]), 6)
 
-    def test_inert_graph(self):
-        self.s["branches"][0]["notes"].append("</script><img src=x>")
-        self.assertNotIn("</script><img", memory.html(self.s))
 
     def test_lookup(self):
         self.assertEqual(
