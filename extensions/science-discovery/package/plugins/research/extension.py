@@ -3871,6 +3871,27 @@ class Research:
         registrar.register_event_handler("turn.complete", self.complete, {})
         registrar.register_event_handler("tool.check", self.check, {})
         registrar.register_event_handler("tool.call", self.call, {})
+        registrar.register_event_handler("session.end", self.closed, {})
+
+    async def closed(self, event, ops, next_handler):
+        context = ops.session_context
+        session_id = context.session_id if context is not None else ""
+        if session_id:
+            prefix = session_id + "|"
+            stale = [
+                (key, value)
+                for key, value in self.drawings.items()
+                if isinstance(key[1], str) and key[1].startswith(prefix)
+            ]
+            for key, value in stale:
+                self.drawings.pop(key, None)
+                try:
+                    await ops.ui.release_resources(value[2])
+                except Exception:
+                    logging.getLogger(__name__).warning(
+                        "SD session cleanup could not release %s", key, exc_info=True
+                    )
+        return await next_handler(event)
 
     async def ready(self, event, ops, next_handler):
         req = event.event_input.target
@@ -3895,20 +3916,17 @@ class Research:
                         )
                     )
             return await next_handler(event)
-        if (
-            req.package_id in ("", PKG)
-            and req.slot_id == PANEL
-            and req.instance_key in ("", "reader")
-            and req.session_id
-        ):
-            await self.open_reader(ops, RenderTarget(req.session_id, PANEL, PKG, "reader"))
-        if (
-            req.package_id in ("", PKG)
-            and req.instance_key in ("", SLOTS[req.slot_id])
-            and req.session_id
-        ):
-            target = RenderTarget(req.session_id, req.slot_id, PKG, SLOTS[req.slot_id])
-            await ops.ui.render(UiRenderInput(target))
+        if req.package_id in ("", PKG) and req.session_id:
+            # The host sends one slot-level ready (empty instance_key) that covers every
+            # contribution in the slot, so it must render both the reader and the slot default.
+            if req.slot_id == PANEL and req.instance_key in ("", "reader"):
+                await self.open_reader(
+                    ops, RenderTarget(req.session_id, PANEL, PKG, "reader")
+                )
+            default_key = SLOTS.get(req.slot_id)
+            if default_key and req.instance_key in ("", default_key):
+                target = RenderTarget(req.session_id, req.slot_id, PKG, default_key)
+                await ops.ui.render(UiRenderInput(target))
         return await next_handler(event)
 
     GRAPH_DELAYS = (1, 2, 4, 8)
@@ -3991,6 +4009,13 @@ class Research:
             self.graph_checks.pop(sid, None)
         await self.render_targets(ops, [(PANEL, "notebook")])
 
+    async def release_old(self, ops, key, old, result):
+        # An old drawing is replaced only after its successor was delivered.
+        if old and result.status == "delivered" and self.drawings.get(key) is old:
+            self.drawings.pop(key)
+            await ops.ui.release_resources(old[2])
+        return result
+
     async def render(self, event, ops, next_handler):
         req = event.event_input
         if req.target.slot_id not in SLOTS:
@@ -4056,7 +4081,7 @@ class Research:
                 elif Path(ref).suffix.lower() in output_files.DOCS:
                     ref = {"output": ref}
             if ref == {"unavailable": True}:
-                return await next_handler(
+                result = await next_handler(
                     Event(event.event_type, replace(req, root=Node(
                         "Panel", {"title": "SD 阅读器", "icon": "file-text"},
                         (text("当前工作区无法确认这份文件。"),
@@ -4064,6 +4089,7 @@ class Research:
                          action("选择本地文件", "open_local", openPanel="reader")),
                     )))
                 )
+                return await self.release_old(ops, key, old, result)
             if isinstance(ref, dict) and (ref.get("output") or ref.get("structure")):
                 if ref.get("structure"):
                     file = await structures.read(ops, state)
@@ -4071,7 +4097,7 @@ class Research:
                 else:
                     file, reason = await output_files.resolve(ops, ref["output"])
                 if not file or not file.get("content"):
-                    return await next_handler(
+                    result = await next_handler(
                         Event(
                             event.event_type,
                             replace(
@@ -4092,6 +4118,7 @@ class Research:
                             ),
                         )
                     )
+                    return await self.release_old(ops, key, old, result)
             elif isinstance(ref, dict) and ref.get("source"):
                 file = saved_source(state, ref)
                 if file and file["name"].endswith(".py"):
@@ -4112,10 +4139,7 @@ class Research:
                                padding="md"),
                     ))
                     result = await next_handler(Event(event.event_type, replace(req, root=body)))
-                    if old and result.status == "delivered" and self.drawings.get(key) is old:
-                        self.drawings.pop(key)
-                        await ops.ui.release_resources(old[2])
-                    return result
+                    return await self.release_old(ops, key, old, result)
                 try:
                     graph = await runtime_client.one(
                         "memory_graph",
@@ -4132,9 +4156,10 @@ class Research:
                     file = dict(name="memory", content=memory.presentation(state, graph))
                 except Exception as exc:
                     body = self.graph_unavailable(state, exc)
-                    return await next_handler(
+                    result = await next_handler(
                         Event(event.event_type, replace(req, root=body))
                     )
+                    return await self.release_old(ops, key, old, result)
             elif ref == "@local":
                 file = {"name": "", "content": ""}
             elif ref == "@experiment":
@@ -4206,9 +4231,10 @@ class Research:
             if not ref:
                 pref = await recovery.get(ops, graph_setting(ops))
                 body = reader_start(state, pref.exists and pref.value.get("disabled"))
-                return await next_handler(
+                result = await next_handler(
                     Event(event.event_type, replace(req, root=body))
                 )
+                return await self.release_old(ops, key, old, result)
             fingerprint = lab.digest(file["name"] + "\n" + file["content"])
             if file.get("experimentSource"):
                 fingerprint = lab.digest("experiment:" + fingerprint)
