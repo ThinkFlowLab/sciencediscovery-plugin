@@ -158,6 +158,11 @@ async def declare(host, ops, turn, args):
         from .report_refs import cited
         if {x["label"] for x in cited(state, version)} != {i["alias"] for i in version["inputs"]}:
             return dict(error="citation_not_resolved")
+    try:
+        from . import science_memory
+        science_memory.attach_report(state, request, version)
+    except Exception:
+        pass
     await recovery.put(ops, STATE, state, expected_version=snap.version)
     turn.pop("file_claims", None)
     turn.setdefault("delivered", []).append(path)

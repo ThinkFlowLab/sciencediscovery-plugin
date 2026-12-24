@@ -15,7 +15,8 @@ _locks = WeakKeyDictionary()
 _WORKER = os.urandom(16).hex()
 # Never restore UI actions, file grants, approvals, pending model calls or tool responses.
 FIELDS = ("mode depth budget width template direction branches active seq versions "
-          "experiments export_drafts interruptedRuns design algorithm origins sd_history page plain_chat").split()
+          "experiments export_drafts interruptedRuns design algorithm origins sd_history page plain_chat "
+          "memory_evidence memory_claims").split()
 
 
 def location(ops, ref):
@@ -78,13 +79,6 @@ def clean(state):
                 index = state.get("source_index")
                 if type(index) is int and 0 <= index < len(record.get("sources") or []):
                     data["source_index"] = index
-    if state.get("reader") == "@memory":
-        data["reader"] = "@memory"
-        center = state.get("memory_center")
-        branches = data.get("branches", [])
-        if (any(center == f"b{i}" for i in range(len(branches)))
-                or any(center == f"v{v['id']}" for v in data.get("versions", []))):
-            data["memory_center"] = center
     from . import output_files
     paths = output_files.checkpoint(state.get("outputs"))
     if paths:

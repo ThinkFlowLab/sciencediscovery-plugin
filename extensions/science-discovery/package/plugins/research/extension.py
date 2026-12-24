@@ -185,11 +185,7 @@ def graph_setting(ops):
 
 def reader_start(state, disabled):
     """An old checkpoint may have content without a selected preview."""
-    actions = []
-    if not disabled:
-        actions.append(action("查看会话图谱", "memory", openPanel="reader",
-                              icon="layout-grid", color="blue", variant="filled"))
-    actions.append(action("打开本地文件", "open_local", openPanel="reader", icon="file-text"))
+    actions = [action("打开本地文件", "open_local", openPanel="reader", icon="file-text")]
     counts = [f"{len(state['branches'])} 个分支",
               f"{sum(len(b.get('notes', ())) for b in state['branches'])} 条证据",
               f"{len(state.get('versions', ()))} 版成果"]
@@ -201,27 +197,24 @@ def reader_start(state, disabled):
     ))
 
 
-def graph_notice(message):
-    return Node("Panel", {"title": "研究记忆图谱", "icon": "file-text"}, (
-        column(text("图谱暂未加载", strong=True), muted(message),
-               row(action("刷新图谱", "graph_retry")), padding="md"),
-    ))
 
 
 def graph_card(state):
     off = state.get("_graph_off")
-    controls = [action("启用图谱", "graph_enable")] if off else [
-        action("检查图谱", "graph_probe"),
-        action("查看图谱", "memory", type="link", openPanel="reader"),
-        action("关闭图谱", "graph_disable", type="text"),
+    controls = [action("启用科学记忆", "graph_enable")] if off else [
+        action("重新检查", "graph_probe"),
+        action("关闭科学记忆", "graph_disable", type="text"),
     ]
     return card(
-        section("科研记忆图谱", tag("已关闭" if off else "已启用", "default" if off else "success")),
-        muted("已暂停此账号的会话和项目图谱。笔记和成果仍保留。" if off else
-              "关联课题、证据、实验与成果。普通聊天不会自动加入图谱。"),
+        section("科学记忆", tag("已关闭" if off else state.get("_memory_status") or "已启用",
+                                "default" if off else "success")),
+        muted("科学记忆已关闭；已有记录保留。" if off else
+              "引用报告中的证据与来源；普通聊天不会自动加入记忆。"),
         *([state["_graph_result"]] if not off and state.get("_graph_result") else []),
         row(*controls, wrap=True),
     )
+
+
 
 
 def tool_trace_label(tool):
@@ -263,8 +256,6 @@ def saved_studies(state):
     ]
     if continuity.occupied(state) and shelf:
         head.append(action("保存进度", "carry_save", color="blue", variant="solid"))
-    if shelf.get("items"):
-        head.append(action("项目图谱", "project_graph", openPanel="reader", type="text"))
     rows = [row(*head, wrap=True)]
     note = state.get("carry_note")
     if shelf and note in (None, "", "选择要接续的研究。"):
@@ -916,7 +907,6 @@ def view(slot, state, image_url=None, files=None, preview=None):
             )
         ),
         action("文献", "page_papers", type="link" if page == "papers" else "text"),
-        action("图谱", "memory", icon="layout-grid", openPanel="reader", type="text"),
         action(
             "",
             "tools",
@@ -1357,14 +1347,6 @@ def view(slot, state, image_url=None, files=None, preview=None):
             details.append(card(column(*cards, gap="md")))
         elif mode == "trace":
             details = [
-                row(
-                    action(
-                        "关联图谱",
-                        "memory_version",
-                        openPanel="reader",
-                        icon="layout-grid",
-                    )
-                ),
                 *(
                     [
                         muted("研究假设 · 模型评分"),
@@ -2544,11 +2526,7 @@ def chat_card(s, *, compact=False):
                 )
             )
     target = s.get("chat_target")
-    if target == "memory":
-        links.insert(
-            0, action("查看图谱", "memory", openPanel="reader", icon="layout-grid")
-        )
-    elif target in ("diff", "trace", "read") and s.get("version"):
+    if target in ("diff", "trace", "read") and s.get("version"):
         label = {"diff": "查看对比", "trace": "查看溯源", "read": "查看正文"}[target]
         links.insert(
             0,
@@ -3350,10 +3328,6 @@ def update(state, key, value):
     if key == "tree_canvas" and current.get("research"):
         state["reader"] = "@tree"
         return True
-    if key == "project_graph":
-        state.pop("picker", None)
-        state["reader"] = "@project"
-        return True
     if key.startswith("draft_") and (state.get("design", {}).get("draft") or state.get("design", {}).get("datasetSeed") or state.get("design", {}).get("gateSeed")) and key[6:] == state["design"]["id"]:
         state["reader"] = "@draft"
         return True
@@ -3836,7 +3810,6 @@ class Research:
     def __init__(self):
         self.drawings = {}
         self.graph_checks = {}
-        self.graph_requests = ContextVar("sd_graph_requests", default=None)
         self.inflight = {}
         self.runner_blocks = {}
         self.jobs = set()
@@ -3845,7 +3818,6 @@ class Research:
         self.searches = {}
         self.stops = {}
         self.study_controls = {}
-        self.study_graphs = {}
 
     def register(self, registrar):
         for slot in SLOTS:
@@ -3911,45 +3883,6 @@ class Research:
             await ops.ui.render(UiRenderInput(target))
         return await next_handler(event)
 
-    GRAPH_DELAYS = (1, 2, 4, 8)
-
-    async def open_reader(self, ops, target):
-        # Only the opening action owns this session's state and render
-        # capabilities. Do not retain ops in a timer after the action exits.
-        for attempt in range(len(self.GRAPH_DELAYS) + 1):
-            request = {"attempt": attempt}
-            token = self.graph_requests.set(request)
-            try:
-                await ops.ui.render(UiRenderInput(target))
-            finally:
-                self.graph_requests.reset(token)
-            if "retry" not in request:
-                return
-            await asyncio.sleep(self.GRAPH_DELAYS[attempt])
-            state = unpack(await recovery.get(ops, STATE))
-            if (state.get("reader"), state.get("active")) != request["retry"]:
-                return
-            logging.getLogger(__name__).info("Retrying graph read, attempt %d", attempt + 1)
-
-    def graph_unavailable(self, state, exc):
-        status = setup_sd.report()
-        if type(exc) is LookupError:
-            message = str(exc)
-        elif status.get("sdresearch") == "disabled":
-            message = "科研服务未启用。请在 WorkSwarm 的 MCP 管理中检查 sdresearch。"
-        elif "runtime" in status.get("failed", []):
-            message = "运行环境准备失败。请查看「科研笔记 → 工具与资源」中的自检结果。"
-        else:
-            logging.getLogger(__name__).info("Graph read pending (%s)", type(exc).__name__)
-            request = self.graph_requests.get()
-            if request is not None and request["attempt"] < len(self.GRAPH_DELAYS):
-                request["retry"] = (state.get("reader"), state.get("active"))
-                delay = self.GRAPH_DELAYS[request["attempt"]]
-                message = f"正在等待科研服务，{delay} 秒后自动重试。"
-            else:
-                message = "暂时无法读取图谱。请检查 sdresearch 连接，恢复后点击刷新。"
-        return graph_notice(message)
-
     async def graph_control(self, ops, key):
         from . import memory
 
@@ -3973,15 +3906,17 @@ class Research:
                 if not edges:
                     msg += "。添加证据或生成成果后会显示关联。"
                 ok = True
+                status = "正常"
             except Exception:
                 msg = "图谱检查失败。请在 MCP 管理中检查 sdresearch 连接后重试。"
                 ok = False
-            # Keep only the verdict, bound to this snapshot, never the payload.
+                status = "不可用"
             if len(self.graph_checks) >= 64:
                 self.graph_checks.pop(next(iter(self.graph_checks)))
             self.graph_checks[sid] = (
                 pref.version, lab.digest(json.dumps(data, sort_keys=True)),
                 text(time.strftime("%H:%M:%S · ") + msg, type="success" if ok else "danger", size="small"),
+                status,
             )
         else:
             result = await recovery.put(ops, ref, {"disabled": key == "graph_disable"},
@@ -3990,6 +3925,9 @@ class Research:
                 raise RuntimeError("图谱设置已变化，请刷新后重试。")
             self.graph_checks.pop(sid, None)
         await self.render_targets(ops, [(PANEL, "notebook")])
+
+    async def open_reader(self, ops, target):
+        await ops.ui.render(UiRenderInput(target))
 
     async def render(self, event, ops, next_handler):
         req = event.event_input
@@ -4039,11 +3977,12 @@ class Research:
             if (check and check[0] == pref.version and
                     check[1] == lab.digest(json.dumps(memory.snapshot(state), sort_keys=True))):
                 state["_graph_result"] = check[2]
+                if len(check) > 3:
+                    state["_memory_status"] = check[3]
         url = files = preview = fresh = None
         if req.target.instance_key == "reader":
             key = (ops.session_context.metadata.get("user_id", ""), req.target.key)
             old = self.drawings.get(key)
-            self.apply_study_graph(self.sid(ops), (state.get("idea_live") or {}).get("token"), state)
             file = {}
             ref = state.get("reader")
             if (
@@ -4101,40 +4040,6 @@ class Research:
             elif ref == "@tree" and state["branches"][state["active"]].get("research"):
                 from . import canvas
                 file = dict(name="tree", content=canvas.html(state["branches"][state["active"]]))
-            elif ref in ("@memory", "@project"):
-                from . import memory
-
-                pref = await recovery.get(ops, graph_setting(ops))
-                if pref.exists and pref.value.get("disabled"):
-                    body = Node("Panel", {"title": "研究记忆图谱", "icon": "file-text"}, (
-                        column(text("图谱已关闭", strong=True),
-                               muted("在科研笔记的「工具与资源」中重新启用。已有记录不会被删除。"),
-                               padding="md"),
-                    ))
-                    result = await next_handler(Event(event.event_type, replace(req, root=body)))
-                    if old and result.status == "delivered" and self.drawings.get(key) is old:
-                        self.drawings.pop(key)
-                        await ops.ui.release_resources(old[2])
-                    return result
-                try:
-                    graph = await runtime_client.one(
-                        "memory_graph",
-                        memory.snapshot(state),
-                    )
-                    if ref == "@project":
-                        others = []
-                        for token, label, data, own in await continuity.saved_studies(ops):
-                            other = await runtime_client.one("memory_graph", memory.snapshot(data))
-                            if own and memory.same_graph(graph, other):
-                                continue
-                            others.append((token, label, other))
-                        graph = memory.merge(graph, others) if others else graph
-                    file = dict(name="memory", content=memory.presentation(state, graph))
-                except Exception as exc:
-                    body = self.graph_unavailable(state, exc)
-                    return await next_handler(
-                        Event(event.event_type, replace(req, root=body))
-                    )
             elif ref == "@local":
                 file = {"name": "", "content": ""}
             elif ref == "@experiment":
@@ -4200,7 +4105,7 @@ class Research:
                     }
             if ref and (
                 not file.get("content")
-                or (ref != "@memory" and len(file["content"].encode()) > 4_000_000)
+                or len(file["content"].encode()) > 4_000_000
             ):
                 file = {"name": "", "content": ""}
             if not ref:
@@ -4219,8 +4124,6 @@ class Research:
                 fingerprint = "export-" + export
             if old and old[0] == fingerprint:
                 url = old[1]
-            elif ref in ("@memory", "@project"):
-                url, fresh = await memory.publish(ops, file["content"])
             elif ref == "@tree":
                 url, fresh = await diagram.publish_html(ops, file["content"])
             elif export:
@@ -4451,13 +4354,6 @@ class Research:
     async def chat_refresh(self, ops, state):
         await self.repaint(ops, dict(request=state.get("chat_request")))
 
-    def apply_study_graph(self, sid, token, state):
-        # Only the study runner may commit its session snapshot. Until its
-        # next save, render the requested graph from the latest read-only copy.
-        request = self.study_graphs.get(sid)
-        if token and request and request[0] == token:
-            state.update(reader="@memory", memory_center=request[1])
-
     async def run_study(self, ops, s, kind, query=None):
         sid = self.sid(ops)
         if sid in self.jobs or not ideas.plan(s):
@@ -4474,7 +4370,6 @@ class Research:
                     return
                 raise ValueError("state changed")
             token = s.get("idea_live", {}).get("token")
-            self.apply_study_graph(sid, token or published_token, s)
             if token:
                 self.study_controls[sid] = token
             else:
@@ -4635,7 +4530,6 @@ class Research:
         finally:
             self.jobs.discard(sid)
             self.stops.pop(sid, None)
-            self.study_graphs.pop(sid, None)
             if self.study_controls.pop(sid, None):
                 # Restore state-bound controls even on a failed checkpoint.
                 await self.render_targets(ops, [(BAR, "mode")])
@@ -4718,14 +4612,6 @@ class Research:
             running or sid in self.jobs or event.event_input.target.slot_id != PANEL
             or event.event_input.target.instance_key not in ("", "notebook")
         ):
-            return receipt
-        if key == "graph_retry":
-            target = event.event_input.target
-            if (target.slot_id == PANEL and target.instance_key == "reader"
-                    and target.package_id == PKG and sid and target.session_id == sid[1]):
-                state = unpack(await recovery.get(ops, STATE))
-                if state.get("reader") in ("@memory", "@project"):
-                    await self.open_reader(ops, target)
             return receipt
         if key in ("graph_probe", "graph_enable", "graph_disable"):
             target = event.event_input.target
@@ -5055,19 +4941,6 @@ class Research:
                 await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                 await self.chat_refresh(ops, state)
                 return receipt
-            if key in ("memory", "memory_version"):
-                center = (
-                    ("v" + str(state.get("version") or state["versions"][-1]["id"]))
-                    if key == "memory_version" and state.get("versions")
-                    else "b" + str(state["active"])
-                )
-                if sid in self.jobs:
-                    token = self.study_controls.get(sid)
-                    if token and token == (state.get("idea_live") or {}).get("token"):
-                        self.study_graphs[sid] = (token, center)
-                        await self.render_targets(ops, [(PANEL, "reader")])
-                    return receipt
-                state.update(reader="@memory", memory_center=center)
             if sid in self.jobs:
                 return receipt
             job = state.pop("pending", None)
@@ -5185,8 +5058,6 @@ class Research:
                 )
             if key in (
                 "replay",
-                "memory",
-                "memory_version",
                 "prepare_ideas",
                 "prepare_judge",
                 "prepare_review",
@@ -6222,6 +6093,13 @@ class Research:
                         last_reply=data["request_id"],
                         reply_version=state["versions"][-1]["id"],
                     )
+                try:
+                    from . import science_memory
+                    science_memory.attach_report(
+                        state, data.get("request_id"), state["versions"][-1]
+                    )
+                except Exception:
+                    pass
             await recovery.put(ops, STATE, state, expected_version=snap.version)
             if (
                 data

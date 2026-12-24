@@ -11,7 +11,9 @@ from .report_refs import cited
 
 def snapshot(state):
     """Expose graph inputs to the local MCP without draft code or model credentials."""
-    data = {k: state[k] for k in ("branches", "versions", "memory_center") if k in state}
+    data = {k: state[k] for k in ("branches", "versions",
+                                  "memory_evidence", "memory_claims",
+                                  "experiments") if k in state}
     d = state.get("design") or {}
     if d.get("step") and d.get("objective") and d.get("status") != "done":
         data["design"] = {k: d[k] for k in ("id", "ix", "status", "algorithm", "objective")
@@ -300,75 +302,110 @@ def project(state):
             source = nodes.get(f"h{d['tree']}-{d['node']}")
             if source:
                 link(source, draft, "关联实验")
+    for item in state.get("memory_evidence", []) or []:
+        if not isinstance(item, dict) or item.get("deleted") or not item.get("id"):
+            continue
+        detail = " · ".join(filter(None, (
+            item.get("source_label"), item.get("locator"),
+        )))
+        node = add(item["id"], "证据", str(item.get("text") or "")[:120], detail)
+        if item.get("source_kind") == "source_file":
+            for version in state.get("versions", []):
+                if (isinstance(version, dict)
+                        and version.get("upload_id") == item.get("source_id")
+                        and "v" + str(version.get("id")) in nodes):
+                    link(nodes["v" + str(version["id"])], node, "提取自")
+                    break
+    for item in state.get("memory_claims", []) or []:
+        if not isinstance(item, dict) or item.get("deleted") or not item.get("id"):
+            continue
+        claim = add(item["id"], "主张", str(item.get("text") or "")[:160],
+                    "模型声明 · " + str(item.get("claim_type") or "claim"))
+        if item.get("report_version") is not None:
+            report_key = "v" + str(item["report_version"])
+            if report_key in nodes:
+                link(claim, nodes[report_key], "出自")
+        for cite in (item.get("cites") or {}).values():
+            if not isinstance(cite, dict):
+                continue
+            target = cite.get("id")
+            if isinstance(target, str) and target.startswith("version-"):
+                target = "v" + target.split("-", 1)[1]
+            if target in nodes and target != item["id"]:
+                link(nodes[target], claim, "支持")
+    projected_jobs = set()
+    for version in state.get("versions", []):
+        job = version.get("judgment") if isinstance(version, dict) else None
+        if isinstance(job, dict) and job.get("id"):
+            projected_jobs.add(job["id"])
+    search_jobs = []
+    for job in state.get("experiments", []) or []:
+        if isinstance(job, dict) and job.get("id"):
+            search_jobs.append(job)
+    for branch in state.get("branches", []) or []:
+        run = branch.get("run") if isinstance(branch, dict) else None
+        if isinstance(run, dict):
+            for job in run.get("judged") or []:
+                if isinstance(job, dict) and job.get("id"):
+                    search_jobs.append(job)
+    for job in search_jobs:
+        job_id = str(job["id"])
+        if job_id in projected_jobs:
+            continue
+        projected_jobs.add(job_id)
+        method = "OpenEvolve" if job.get("method") in ("open", "openevolve") else str(job.get("method") or "Evolve").upper()
+        metric = str(job.get("metric") or "")
+        job_nodes = [x for x in (job.get("nodes") or []) if isinstance(x, dict)]
+        winner = job.get("winner")
+        count = max(0, len(job_nodes) - 1)
+        title = f"{method} · {metric}" if metric else method
+        title += f" · {count} 候选"
+        if isinstance(winner, int):
+            title += f" · 优选 #{winner}"
+        search = add(
+            "es-" + job_id, "搜索", title,
+            " · ".join(filter(None, (str(job.get("objective") or "")[:120],
+                                      "评分规则 " + str(job.get("scorecard") or ""),
+                                      "实验编号 " + job_id))),
+        )
+        owner = nodes.get("b" + str(job.get("ix", 0)))
+        if owner:
+            link(owner, search, "搜索")
+        anchor = job.get("link") or {}
+        if anchor.get("tree") and anchor.get("node"):
+            source = nodes.get(f"h{anchor.get('tree')}-{anchor.get('node')}")
+            if source:
+                link(source, search, "关联实验")
+        for item in job_nodes:
+            index = item.get("index")
+            if type(index) is not int or index < 0 or index > 1000:
+                continue
+            label = "基线" if index == 0 else f"候选 #{index}"
+            measured = item.get("gateValue", item.get("probeValue"))
+            score = item.get("score")
+            if isinstance(measured, (int, float)) and metric:
+                label += f" · {metric} {measured:.6g}"
+            elif isinstance(score, (int, float)):
+                label += f" · 得分 {score:.6g}"
+            if index == winner:
+                label += " · 优选"
+            detail = f"{method} · SHA-256 {item.get('sha', '')}"
+            if item.get("parent") is not None:
+                detail += f" · 变异自 #{item.get('parent')}"
+            node = add(f"es-{job_id}-{index}", "演化", label, detail)
+            link(search, node, "候选")
+            if index == winner:
+                link(search, node, "优选")
+            parent = item.get("parent")
+            if type(parent) is int:
+                parent_key = f"es-{job_id}-{parent}"
+                if parent_key in nodes:
+                    link(nodes[parent_key], node, "变异")
     return dict(
         nodes=[n.props for n in nodes.values()],
         edges=[
             [g.nodes[r.src].props["key"], g.nodes[r.dst].props["key"], r.type]
             for r in g.rels.values()
         ],
-        focus=state.get("memory_center", "b0"),
+        focus="b0",
     )
-
-
-def presentation(state, graph):
-    # Do not include backend tokens, private errors, or conversation IDs.
-    view = dict(graph, scope=[state.get("reader"), state.get("active")])
-    if state.get("reader") == "@memory" and state.get("idea_live"):
-        view["studying"] = True
-    return json.dumps(view, ensure_ascii=False, allow_nan=False).replace("<", r"\u003c")
-
-
-def html(state, graph=None):
-    """Self-contained document for standalone layout tests."""
-    data = presentation(state, graph if graph is not None else project(state))
-    assets = Path(__file__).with_name("assets")
-    shell = (assets / "memory.html").read_text(encoding="utf-8")
-    return (shell.replace("'self'", "'unsafe-inline'")
-            .replace('<link rel="stylesheet" href="memory.css">',
-                     "<style>" + (assets / "memory.css").read_text(encoding="utf-8") + "</style>")
-            .replace('<script src="memory.js"></script>',
-                     "<script>" + (assets / "memory.js").read_text(encoding="utf-8") +
-                     "\nupdateGraph(" + data + ")</script>"))
-
-
-async def publish(ops, data):
-    """Stable session-scoped viewer, one immutable resource per graph revision."""
-    from . import diagram
-
-    shell = await ops.ui.asset_url("memory.html")
-    # WorkSwarm reserves fragment changes for same-document navigation.
-    # Only a host-generated resource handle appears in the URL, never graph text.
-    payload = "receiveGraph(" + json.dumps(data, ensure_ascii=False) + ");"
-    _, resource = await diagram.publish_html(ops, "", {"sd-memory-data.js": payload})
-    return shell + "#" + resource, resource
-
-
-def same_graph(left, right):
-    """Compare visible content, independent of navigation focus or backend version."""
-    return all(left[k] == right[k] for k in ("nodes", "edges"))
-
-
-def merge(graph, sessions):
-    """Join explicitly saved studies by exact source/evidence, never fuzzy names."""
-    nodes = {n["key"]: n for n in graph["nodes"]}
-    edges = list(graph["edges"])
-    root = "saved-studies"
-    nodes[root] = dict(key=root, title="已保存的研究", kind="项目",
-                       detail="只包括当前范围内显式保存的研究快照和当前会话。")
-    edges.append([root, "b0", "当前会话"])
-    for token, label, other in sessions:
-        prefix = token + "/"
-        keys = {}
-        for node in other["nodes"]:
-            old = node["key"]
-            key = old if node["kind"] in ("文献", "证据") else prefix + old
-            keys[old] = key
-            copy = dict(node, key=key)
-            if key != old:
-                copy["title"] = label + " · " + copy["title"]
-            nodes.setdefault(key, copy)
-        nodes[prefix] = dict(key=prefix, kind="快照", title=label, detail="手动保存")
-        edges.extend([[root, prefix, "接续记录"], [prefix, keys["b0"], "研究问题"]])
-        edges.extend([keys[a], keys[b], rel] for a, b, rel in other["edges"] if a in keys and b in keys)
-    unique = [list(edge) for edge in dict.fromkeys(map(tuple, edges))]
-    return dict(nodes=list(nodes.values()), edges=unique, focus=root)

@@ -32,3 +32,9 @@
 .sd-detail>h2{scrollbar-width:thin}
 .sd-detail .graph-chip:focus-visible,.sd-refs button:focus-visible,.graph-chip:focus-visible{outline:2px solid #1c65cd;outline-offset:2px}
 .sd-missing{padding:10px 12px;border-left:3px solid #d5a246;background:rgba(207,146,34,.08);font-size:14px}.sd-missing p{margin:4px 0 0}
+.evidence-meta{display:grid;gap:6px;margin:12px 0;padding:10px 12px;border:1px solid #e6e9ef;border-radius:8px;background:#f8fafc}
+.evidence-meta-prop{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;font-size:12px}
+.evidence-meta-prop dt{color:#5d687b}
+.evidence-meta-prop dd{margin:0;overflow-wrap:anywhere}
+.sd-paper-abstract{display:grid;gap:8px}
+.sd-paper-abstract p{margin:0;color:#334155;font-size:13px;line-height:1.65}

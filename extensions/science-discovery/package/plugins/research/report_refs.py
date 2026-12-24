@@ -52,7 +52,8 @@ def live_status(state, version, note):
 def reader(state, report):
     # Old versions have a source list but no reliable inline alias contract.
     # Keep their references browsable, never guess at the meaning of prose.
-    if not report.get("file_claims") and (report.get("stage") != "report" or report.get("file")):
+    if (not report.get("file_claims") and not report.get("memory_chip_map")
+            and (report.get("stage") != "report" or report.get("file"))):
         return None
     references = []
     for i, note in enumerate(report["sources"], 1):
@@ -87,6 +88,25 @@ def reader(state, report):
                        filename=source.get("file") or f"成果-v{vid}.md",
                        path=source.get("path", []), origin=source["origin"].get("title") if isinstance(source.get("origin"), dict) else None)
         references.append(ref)
+    seen_labels = {item.get("label") for item in references}
+    for label, chip in (report.get("memory_chip_map") or {}).items():
+        if (not isinstance(chip, dict) or label in seen_labels
+                or chip.get("kind") not in ("evidence", "artifact")):
+            continue
+        item = dict(kind=chip["kind"], label=label,
+                    id=str(chip.get("id") or label), text=str(chip.get("text") or ""))
+        for key in (
+            "sha", "version", "filename", "source_label", "source_kind",
+            "source_id", "source_version", "source_filename", "source_mime",
+            "source_text", "locator", "evidence_type", "confidence",
+            "created_at", "paper",
+        ):
+            if chip.get(key) is not None and chip.get(key) != "":
+                item[key] = chip[key]
+        item["claims"] = [c["text"] for c in report.get("memory_claims", [])
+                          if isinstance(c, dict) and c.get("text")
+                          and label in (c.get("aliases") or [])]
+        references.append(item)
     if references:
         return dict(version=report["id"], references=references,
                     inline=report.get("reference_schema") == 1)

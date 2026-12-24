@@ -378,7 +378,7 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
     async def test_native_cards(self):
         await tools.register(self.ops)
         cards = [v.args[0].card for v in self.ops.tool.register.await_args_list]
-        self.assertEqual(len(cards), 12)
+        self.assertEqual(len(cards), 17)
         self.assertIn("declare_artifact", {c.name for c in cards})
         self.assertIn("get_report_sources", {c.name for c in cards})
         self.assertEqual({c.name for c in cards}, tools.NAMES)
@@ -684,7 +684,7 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
 
     async def test_evolve_note_ack_does_not_publish_a_candidate(self):
         state = extension.unpack(self.snap)
-        state.update(mode="evolve", reader="@memory")
+        state.update(mode="evolve")
         self.snap.value, self.snap.exists = state, True
         msg = {"type":"user input", "origin_kind":"external_user_authored",
                "source":"webui", "content":"添加证据：复评集共 80 行"}
@@ -697,7 +697,6 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
         saved = extension.unpack(self.snap)
         self.assertEqual(saved["branches"][0]["notes"], ["复评集共 80 行"])
         self.assertFalse(saved.get("versions"))
-        self.assertEqual(saved["reader"], "@memory")
 
     async def test_local_codec_design_skips_host_model(self):
         async def downstream(event):
