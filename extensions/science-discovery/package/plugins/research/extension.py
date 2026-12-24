@@ -4718,15 +4718,16 @@ class Research:
             job_id = job["id"]
             self.reviewer_jobs[job_id] = (sid, current["id"], current["sha"])
             reviewer.begin_job(current, job)
+            stop = asyncio.Event()
+            self.reviewer_stops[job_id] = stop
             try:
                 await recovery.put(ops, STATE, fresh, expected_version=snap.version)
             except RuntimeError:
                 self.reviewer_jobs.pop(job_id, None)
+                self.reviewer_stops.pop(job_id, None)
                 job_id = None
                 return False
             await self.render_targets(ops, targets)
-            stop = asyncio.Event()
-            self.reviewer_stops[job_id] = stop
             model_task = asyncio.create_task(
                 reviewer.run_model(fresh, current, level, model_name, job)
             )
@@ -5267,13 +5268,17 @@ class Research:
                 owner = self.reviewer_jobs.get(job_id)
                 if not owner or owner[0] != sid:
                     return receipt
-                candidates = (
-                    declared_versions(state, target.instance_key)
-                    if target.slot_id == AFTER
-                    else state.get("versions", [])
-                    if target.slot_id == PANEL and target.instance_key in ("", "notebook")
-                    and state.get("page") == "versions" else ()
-                )
+                if target.slot_id == AFTER:
+                    candidates = list(declared_versions(state, target.instance_key))
+                    reply_version = reply_version_for(state, target.instance_key)
+                    if reply_version and reply_version not in candidates:
+                        candidates.append(reply_version)
+                else:
+                    candidates = (
+                        state.get("versions", [])
+                        if target.slot_id == PANEL and target.instance_key in ("", "notebook")
+                        and state.get("page") == "versions" else ()
+                    )
                 if not any(
                     isinstance(v.get("reviewer"), dict)
                     and v["reviewer"].get("id") == job_id
@@ -5299,6 +5304,11 @@ class Research:
                         v.get("id") == version["id"] and v.get("sha") == version["sha"]
                         for v in declared_versions(state, target.instance_key)
                     )
+                    reply_version = reply_version_for(state, target.instance_key)
+                    if (not allowed and reply_version
+                            and reply_version.get("id") == version["id"]
+                            and reply_version.get("sha") == version["sha"]):
+                        allowed = True
                 elif target.slot_id == PANEL and target.instance_key in ("", "notebook"):
                     allowed = state.get("page") == "versions"
                 else:
