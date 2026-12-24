@@ -133,6 +133,44 @@ def review_text(value, limit=None):
     return value
 
 
+STATE_COLORS = {"queued": "default", "running": "processing", "completed": "success",
+                "failed": "error", "cancelled": "warning", "unknown": "error"}
+
+
+def executions_card(records, log_notes=None):
+    """J8/J12: activity card for this session's managed background executions."""
+    if not records:
+        return None
+    log_notes = log_notes or {}
+    items = []
+    for r in records:
+        state = r.get("state") or "unknown"
+        eid = r.get("executionId") or ""
+        when = r.get("finishedAt") or r.get("queuedAt") or r.get("acceptedAt") or ""
+        stamp = (when[:19].replace("T", " ") + "Z") if when else ""
+        buttons = [action("View logs", "exec_logs_" + eid, type="text", icon="terminal")]
+        if r.get("phase") != "settled" and state not in ("completed", "failed", "cancelled"):
+            buttons.append(action("Cancel", "exec_cancel_" + eid, type="text", icon="circle-x"))
+        line = row(tag(state, STATE_COLORS.get(state, "default")),
+                   text(r.get("commandPreview") or eid, size="small"),
+                   muted(stamp), *buttons, wrap=True, justify="between")
+        parts = [line]
+        if state == "unknown":
+            parts.append(muted("状态未验证，请勿重新提交。用 execution_status 查询，等待 Runner 恢复。"))
+        note = log_notes.get(eid)
+        if note is not None:
+            chunks = note.get("chunks") or []
+            if chunks:
+                texts = [str(c.get("text", "")) if isinstance(c, dict) else str(c) for c in chunks[-3:]]
+                parts.append(muted("日志（最近）：" + " | ".join(t.strip() for t in texts)[:300]))
+            else:
+                parts.append(muted("日志（最近）：暂无输出，任务可能仍在排队。"))
+            if note.get("truncated") or note.get("retentionTruncated"):
+                parts.append(muted("日志被截断，模型可用 execution_logs 从 nextCursor 续读。"))
+        items.append(column(*parts, gap="sm"))
+    return card(section("后台执行", tag("Runner 受管")), column(*items, gap="sm"))
+
+
 def icon(name):
     return Node("Icon", {"name": name})
 
@@ -3839,6 +3877,7 @@ class Research:
         self.graph_requests = ContextVar("sd_graph_requests", default=None)
         self.inflight = {}
         self.runner_blocks = {}
+        self.exec_log_notes = {}
         self.jobs = set()
         self.calculations = set()
         self.requests = {}
@@ -3888,6 +3927,7 @@ class Research:
                     or declared_versions(state, req.instance_key)
                     or artifacts.for_reply(state, req.instance_key)
                     or req.instance_key in state.get("outputs", {})
+                    or sd_runner.load_records(req.session_id)
                 ):
                     await ops.ui.render(
                         UiRenderInput(
@@ -4024,10 +4064,17 @@ class Research:
             entries = await output_files.listed_entries(
                 ops, state.get("outputs", {}).get(req.target.instance_key, {})
             )
+            root = reply_view(state, req.target.instance_key, entries, audits)
+            execs = executions_card(
+                sd_runner.load_records((self.sid(ops) or ("", ""))[1]),
+                self.exec_log_notes.get(self.sid(ops)),
+            )
+            if execs is not None:
+                root = column(root, execs, gap="md")
             return await next_handler(
                 Event(
                     event.event_type,
-                    replace(req, root=reply_view(state, req.target.instance_key, entries, audits)),
+                    replace(req, root=root),
                 )
             )
         if (req.target.slot_id == PANEL and req.target.instance_key != "reader"
@@ -4654,6 +4701,45 @@ class Research:
             if (block and sid and target.session_id == sid[1] and target.slot_id == BAR
                     and target.instance_key == "mode" and key == block.action_id):
                 block.cancel.set()
+            return receipt
+        if isinstance(key, str) and sid and (key.startswith("exec_cancel_") or key.startswith("exec_logs_")):
+            eid = key.split("_", 2)[2]
+            b = sd_runner.binding(sid)
+            if not b or sid[0]:
+                return receipt
+            if key.startswith("exec_cancel_"):
+                try:
+                    await asyncio.to_thread(sd_runner.cancel, b, eid)
+                except (OSError, ValueError):
+                    pass  # keep the receipt; the card refreshes on next render
+                # Bounded wait for the terminal state, then settle the local
+                # receipt so the refreshed card shows cancelled, not stale queued.
+                try:
+                    deadline = time.monotonic() + 5
+                    delay = 0.2
+                    while time.monotonic() < deadline:
+                        view = await asyncio.to_thread(sd_runner.status, b, eid)
+                        if view.get("state") in sd_runner.TERMINAL:
+                            break
+                        await asyncio.sleep(delay)
+                        delay = min(delay * 2, 1.0)
+                except (OSError, ValueError):
+                    pass
+                try:
+                    await asyncio.to_thread(sd_runner.reconcile, b)
+                except (OSError, ValueError):
+                    pass
+            else:
+                try:
+                    view = await asyncio.to_thread(sd_runner.logs, b, eid, 0)
+                    self.exec_log_notes.setdefault(sid, {})[eid] = view
+                except (OSError, ValueError):
+                    self.exec_log_notes.setdefault(sid, {}).pop(eid, None)
+            target = event.event_input.target
+            anchor = (target.instance_key
+                      if target.slot_id == AFTER and target.instance_key
+                      else (running or {}).get("request_id") or SLOTS[AFTER])
+            await self.render_targets(ops, [(AFTER, anchor)])
             return receipt
         if key == "pick_off":
             self.study_controls.pop(sid, None)
@@ -6022,6 +6108,11 @@ class Research:
             if data.get("passive") and not data.get("artifacts"):
                 if data.get("resume_request"):
                     await self.repaint(ops, dict(request=data["resume_request"]))
+                elif (data.get("runner_target") and data.get("request_id")
+                      and sd_runner.load_records((self.sid(ops) or ("", ""))[1])):
+                    # Bound sessions are passive, but their managed executions
+                    # still need the AFTER activity card (J8/J12).
+                    await self.render_targets(ops, [(AFTER, data["request_id"])])
                 return result
         else:
             data = None
@@ -6245,7 +6336,12 @@ class Research:
             target = turn["runner_target"]
             instructions = (
                 f"本会话仅绑定了 Runner {target}。这是独立的隔离工作区。"
-                "仅允许用 run_shell(command) 向此目标提交前台命令，禁止本机 bash、委派和其他工具。"
+                "仅允许用 run_shell 向此目标提交命令，禁止本机 bash、委派和其他工具。"
+                "长任务用 run_shell(command, background=true) 受理为受管后台执行，立即拿到 executionId；"
+                "用 execution_status(executionId, wait_ms) 等待或查询，等待结束不代表命令结束，可再次等待；"
+                "用 execution_logs(executionId, cursor) 增量读日志，截断时从 nextCursor 续读；"
+                "需要中止用 execution_cancel(executionId)，取消后仍须用 execution_status 确认终止状态。"
+                "禁止用 sleep、tail、while 循环等前台命令轮询后台任务状态；禁止把已受理的后台任务重新提交。"
                 "如果用户指定的目标不同，请说明不匹配并停止。执行权限和等待策略由框架管理。"
                 "只报告实际结果，失败后不得切换执行环境或重试。"
                 if target else "本会话 Runner 绑定无效。不要执行命令，提示检查绑定。"
@@ -6368,8 +6464,17 @@ class Research:
         targets = {tool_target(c) for c in calls}
         owner = self.inflight.get(self.sid(ops))
         if (owner and "runner_target" in owner) or sd_runner.binding(self.sid(ops)) is not None:
-            if (not owner or not owner.get("runner_target") or len(calls) != 1
-                    or calls[0].tool_name != "run_shell"):
+            # A bound session never falls back to local bash. Local shell/file
+            # tools stay blocked, but the managed-execution observer/controller
+            # tools (J lane) remain callable on the bound Runner.
+            runner_calls = (
+                len(calls) == 1
+                and calls[0].tool_name == "run_shell"
+            ) or (
+                bool(calls)
+                and all(c.tool_name in agent_tools.RUNNER_OBSERVERS for c in calls)
+            )
+            if not owner or not owner.get("runner_target") or not runner_calls:
                 return tuple(ToolCallEventOutput(c.tool_call_id, text="已绑定独立 Runner，禁止本地回退和批量执行。未执行。")
                              for c in calls)
         if owner and owner.get("conversation_only") and targets.intersection(agent_tools.NAMES):

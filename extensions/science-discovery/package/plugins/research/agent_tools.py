@@ -50,10 +50,37 @@ SPECS = {
     ),
     "run_shell": (
         "Run a foreground command on the session-bound SD Runner, or native WorkSwarm bash if unbound. "
-        "Host permissions apply. Pass command only. No background execution. "
+        "Host permissions apply. background=true submits a managed background execution on the bound "
+        "Runner and returns the receipt immediately (executionId/state); optional wait_ms (0-300000) "
+        "polls status until terminal or budget expiry - the wait ending does not mean the command ended. "
+        "Unbound sessions cannot use background. "
         "Use file tools for reading and editing files unless explicitly asked to execute a command.",
-        {"command": string(32000)},
+        {"command": string(32000), "background": {"type": "boolean"},
+         "wait_ms": {"type": "integer", "minimum": 0, "maximum": 300000}},
         ["command"],
+    ),
+    "execution_status": (
+        "List this session's managed background executions, or wait for one by executionId. "
+        "Without executionId: all local receipts plus Runner-side active executions for this owner. "
+        "With executionId and optional wait_ms (0-300000): poll until terminal or budget expiry. "
+        "A wait expiry means the wait ended, not the command; keep waiting or continue other work. "
+        "Never poll with sleep/tail/sed loops - use wait_ms.",
+        {"executionId": string(128), "wait_ms": {"type": "integer", "minimum": 0, "maximum": 300000}},
+        [],
+    ),
+    "execution_logs": (
+        "Read incremental logs of a managed background execution by executionId and cursor. "
+        "Returns chunks, nextCursor, truncated and retentionTruncated. Continue from nextCursor "
+        "when truncated is true.",
+        {"executionId": string(128), "cursor": {"type": "integer", "minimum": 0}},
+        ["executionId"],
+    ),
+    "execution_cancel": (
+        "Cancel a managed background execution by executionId on the bound Runner. "
+        "Cancellation is asynchronous: the returned state may still be cancelling. "
+        "Use execution_status to wait for the terminal cancelled state.",
+        {"executionId": string(128)},
+        ["executionId"],
     ),
     "declare_artifact": (
         "Register one verified UTF-8 Markdown, text, CSV, TSV, JSON, JSONL, log or TeX output "
@@ -136,6 +163,10 @@ SPECS = {
     ),
 }
 NAMES = frozenset(SPECS)
+# Tools exposed when the session is bound to an independent Runner: the shell
+# entry plus the managed-execution observer/controller (J lane 0.9.261).
+RUNNER_TOOLS = frozenset({"run_shell", "execution_status", "execution_logs", "execution_cancel"})
+RUNNER_OBSERVERS = frozenset({"execution_status", "execution_logs", "execution_cancel"})
 LOOKUPS = frozenset({"get_evolve_run", "get_evolve_budget", "get_idea_research"})
 
 
@@ -333,7 +364,7 @@ async def register_child(event, ops, next_handler):
 
 async def register(ops, *, runner_only=False):
     for name, (desc, props, required) in SPECS.items():
-        if runner_only and name != "run_shell":
+        if runner_only and name not in RUNNER_TOOLS:
             continue
         try:
             await ops.tool.register(
@@ -607,17 +638,52 @@ async def script_proposal(ops, state, args, statement, algorithm):
 
 
 async def run_shell(host, ops, turn, args):
-    """Forward only foreground command requests to the host's checked shell."""
+    """Foreground on the bound Runner / native bash; background is Runner-managed (J1/J2)."""
     if (not turn.get("request_id") or not turn.get("user_query") or turn.get("native_search")
             or turn.get("brief") == "no_tools" or turn.get("local_reply")
             or turn.get("conversation_only") or turn.get("lookup_only") or turn.get("exited")):
         return dict(error="inactive_tool_context")
     command = args.get("command")
-    if (set(args) - {"command", "call_goal"} or not isinstance(command, str)
-            or not command.strip() or len(command) > 32000 or "\x00" in command):
-        return dict(error="仅支持当前工作区前台执行，请只提供非空 command。未执行。")
+    background = args.get("background")
+    wait_ms = args.get("wait_ms")
+    allowed = {"command", "call_goal", "background", "wait_ms"}
+    if (set(args) - allowed or not isinstance(command, str)
+            or not command.strip() or len(command) > 32000 or "\x00" in command
+            or background not in (None, True, False)
+            or (wait_ms is not None and (type(wait_ms) is not int or not 0 <= wait_ms <= 300000))):
+        return dict(error="仅支持当前工作区执行，参数需为非空 command（≤32000 字符）、可选 background（布尔）与 wait_ms（0–300000 毫秒整数）。未执行。")
     from . import sd_runner
+    import uuid as _uuid
     target = sd_runner.binding(host.sid(ops))
+    if background:
+        if target is None or target is False:
+            return dict(error="当前会话未绑定 Runner，无受管后台执行。请先绑定 Runner 或使用前台执行。", executed=False)
+        if "runner_target" in turn and target.runner != turn.get("runner_target"):
+            return dict(error="RUNNER_BINDING_CHANGED", executed=False)
+        execution_id = _uuid.uuid4().hex
+        try:
+            record = await asyncio.to_thread(
+                sd_runner.submit, target, execution_id, command, True)
+        except (OSError, ValueError) as exc:
+            return dict(error="RUNNER_SUBMIT_FAILED", detail=str(exc)[:200], executed=False, retry=True)
+        if wait_ms:
+            deadline = time.monotonic() + wait_ms / 1000
+            delay = 0.2
+            while True:
+                try:
+                    view = await asyncio.to_thread(sd_runner.status, target, execution_id)
+                except (OSError, ValueError) as exc:
+                    return dict(executionId=execution_id, state="unknown", waitExpired=True,
+                                error="RUNNER_STATUS_UNAVAILABLE", detail=str(exc)[:200])
+                if view.get("state") in sd_runner.TERMINAL:
+                    return dict(view, waitBudgetMs=wait_ms)
+                if time.monotonic() >= deadline:
+                    return dict(view, waitExpired=True, waitBudgetMs=wait_ms)
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 2.0)
+        return dict(runnerId=target.runner, executionId=record["executionId"], state=record["state"],
+                    phase=record.get("phase"), background=True, command=command[:200],
+                    hint="已受理为受管后台执行。用 execution_status 可继续等待或查询，execution_logs 读增量日志，execution_cancel 取消。")
     if "runner_target" in turn or target is not None:
         if not target or target.runner != turn.get("runner_target"):
             return dict(error="RUNNER_BINDING_CHANGED", executed=False)
@@ -635,6 +701,109 @@ async def run_shell(host, ops, turn, args):
     if not output.text:
         return dict(error="未收到宿主命令结果，请先核查工作区，切勿自动重试。")
     return dict(tool="bash", output=output.text, success=getattr(output.result, "success", None))
+
+
+async def execution_status(host, ops, turn, args):
+    """J4: list receipts or wait for one. A wait expiry is not a command end."""
+    from . import sd_runner
+    execution_id = args.get("executionId")
+    wait_ms = args.get("wait_ms")
+    if wait_ms is not None and (type(wait_ms) is not int or not 0 <= wait_ms <= 300000):
+        return dict(error="wait_ms 需为 0–300000 毫秒整数。")
+    target = sd_runner.binding(host.sid(ops))
+    if target is None or target is False:
+        records = sd_runner.load_records(host.sid(ops)[1])
+        if not records:
+            return dict(error="当前会话未绑定 Runner，也没有本地受理记录。")
+        return dict(executions=records, runnerBound=False)
+    if not execution_id:
+        records = await asyncio.to_thread(sd_runner.reconcile, target)
+        return dict(executions=records, runnerId=target.runner, runnerBound=True)
+    if wait_ms is not None:
+        deadline = time.monotonic() + wait_ms / 1000
+        delay = 0.2
+        while True:
+            try:
+                view = await asyncio.to_thread(sd_runner.status, target, execution_id)
+            except (OSError, ValueError) as exc:
+                return dict(executionId=execution_id, state="unknown",
+                            error="RUNNER_STATUS_UNAVAILABLE", detail=str(exc)[:200])
+            if view.get("state") in sd_runner.TERMINAL:
+                return dict(view, waitBudgetMs=wait_ms)
+            if time.monotonic() >= deadline:
+                return dict(view, waitExpired=True, waitBudgetMs=wait_ms,
+                            hint="wait 结束，命令未必结束。可再次用 wait_ms 继续等待，或先做其他事稍后再查。")
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 2.0)
+    try:
+        view = await asyncio.to_thread(sd_runner.status, target, execution_id)
+    except ValueError as exc:
+        return dict(error=str(exc)[:200])
+    except OSError as exc:
+        return dict(error="RUNNER_STATUS_UNAVAILABLE", detail=str(exc)[:200])
+    return dict(view, hint="查询完成。命令仍在执行时可用 wait_ms 继续等待。")
+
+
+async def execution_logs(host, ops, turn, args):
+    """C4/C6: incremental logs by cursor with a continuation hint."""
+    from . import sd_runner
+    execution_id = args.get("executionId")
+    cursor = args.get("cursor", 0)
+    if not isinstance(execution_id, str) or not execution_id.strip():
+        return dict(error="需要非空 executionId。")
+    if type(cursor) is not int or cursor < 0:
+        return dict(error="cursor 需为非负整数。")
+    target = sd_runner.binding(host.sid(ops))
+    if target is None or target is False:
+        return dict(error="当前会话未绑定 Runner，无法读取执行日志。")
+    try:
+        data = await asyncio.to_thread(sd_runner.logs, target, execution_id, cursor)
+    except ValueError as exc:
+        return dict(error=str(exc)[:200])
+    except OSError as exc:
+        return dict(error="RUNNER_LOGS_UNAVAILABLE", detail=str(exc)[:200])
+    out = dict(data)
+    if data.get("truncated") or data.get("retentionTruncated"):
+        out["hint"] = "日志被截断，请用 nextCursor 作为 cursor 继续读取。"
+    return out
+
+
+async def execution_cancel(host, ops, turn, args):
+    """D1/D2: request cancellation, then wait for the terminal state."""
+    from . import sd_runner
+    execution_id = args.get("executionId")
+    if not isinstance(execution_id, str) or not execution_id.strip():
+        return dict(error="需要非空 executionId。")
+    target = sd_runner.binding(host.sid(ops))
+    if target is None or target is False:
+        return dict(error="当前会话未绑定 Runner，无法取消执行。")
+    try:
+        await asyncio.to_thread(sd_runner.cancel, target, execution_id)
+    except ValueError as exc:
+        return dict(error=str(exc)[:200])
+    except OSError as exc:
+        return dict(error="RUNNER_CANCEL_UNAVAILABLE", detail=str(exc)[:200])
+    # Wait briefly (bounded 5s) for the terminal cancelled state.
+    deadline = time.monotonic() + 5
+    delay = 0.2
+    view = dict(executionId=execution_id, state="cancelling")
+    while time.monotonic() < deadline:
+        try:
+            view = await asyncio.to_thread(sd_runner.status, target, execution_id)
+        except (OSError, ValueError):
+            break
+        if view.get("state") in sd_runner.TERMINAL:
+            break
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, 1.0)
+    out = dict(view, hint="取消已请求。取消不等同进程已停，用 execution_status 查到终止状态。")
+    # Settle the local receipt when the Runner reports a terminal state.
+    if view.get("state") in sd_runner.TERMINAL:
+        try:
+            await asyncio.to_thread(sd_runner.reconcile, target)
+        except (OSError, ValueError):
+            pass
+    return out
 
 
 async def invoke(host, ops, name, args):
@@ -655,6 +824,12 @@ async def invoke(host, ops, name, args):
         return await session_lookup(ops, name, args)
     if name == "run_shell":
         return await run_shell(host, ops, turn, args)
+    if name == "execution_status":
+        return await execution_status(host, ops, turn, args)
+    if name == "execution_logs":
+        return await execution_logs(host, ops, turn, args)
+    if name == "execution_cancel":
+        return await execution_cancel(host, ops, turn, args)
     if name in ("query_graph", "declare_claim"):
         from . import source_claims
 
