@@ -1287,6 +1287,39 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 msg("切换到科研模式并完成一轮对话，或在预览页保存一份文本快照。"),
             )
         v = next((x for x in versions if x["id"] == state.get("version")), versions[-1])
+        # Group the session's snapshots into artifact rows. SD's catalog is
+        # Project-scoped, so only the current session can be listed here.
+        artifact_groups = artifacts.groups(versions)
+        selected_group = next(
+            (g for g in artifact_groups if any(x["id"] == v["id"] for x in g["versions"])),
+            None,
+        )
+        version_choices = selected_group["versions"] if selected_group else versions
+        artifact_rows = []
+        for i, group in enumerate(artifact_groups):
+            latest = group["latest"]
+            label = group["name"]
+            if len(label) > 42:
+                label = label[:41].rstrip() + "…"
+            active = group is selected_group
+            artifact_rows.append(row(
+                action(
+                    label,
+                    f"artifact_group_{i}",
+                    openPanel="notebook",
+                    **({"type": "link", "color": "blue"} if active else {"type": "text"}),
+                ),
+                muted(
+                    f"{artifacts.KIND_LABELS.get(group['kind'], '文件')} · "
+                    f"v{latest['id']} · {len(group['versions'])} 版"
+                ),
+                justify="between",
+                wrap=True,
+            ))
+        artifact_list = card(
+            section("成果列表", muted(f"{len(artifact_groups)} 个成果")),
+            *artifact_rows,
+        )
         from . import evidence
         project = evidence.project_action(v)
         materials = None if project else evidence.reproduction(state, v)
@@ -1310,7 +1343,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
         picker = menu(
             "version",
             "选择版本",
-            [(str(x["id"]), title(x)) for x in reversed(versions)],
+            [(str(x["id"]), title(x)) for x in reversed(version_choices)],
             text(title(v), strong=True),
             "bottomLeft",
         )
@@ -1622,6 +1655,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
         return panel(
             section(f"成果版本　已保存 {len(versions)} / {lab.VERSION_LIMIT}", export),
             control,
+            artifact_list,
             card(
                 row(icon("file-text"), picker, wrap=True),
                 *([muted("附测试复算会读取并附上冻结的测试源码、基线和优选代码。请先核对分享权限。"
@@ -3161,8 +3195,33 @@ def reply_view(state, request_id, entries=None, audits=None):
     declared = declared_versions(state, request_id)
     if not entries and not declared:
         return body
-    snapshots = [row(action(f"{v['file']} · v{v['id']}", "snapshot_" + str(v["id"]),
-                             openPanel="reader", icon="file-text")) for v in declared]
+    snapshots = []
+    # TurnArtifactStrip equivalent: one card per artifact handed over by this
+    # reply. The host has no artifact catalog, so the cards come from the
+    # verified declarations and extracted structure/script snapshots.
+    shown_artifacts = {}
+    for v in declared:
+        shown_artifacts[artifacts.artifact_id(v)] = v
+    for v in list(shown_artifacts.values())[:5]:
+        kind = artifacts.artifact_kind(v)
+        label = artifacts.KIND_LABELS.get(kind, "文件")
+        meta = f"{label} · v{v['id']} · {artifacts.artifact_size(v)} B"
+        if v.get("baseVersionId"):
+            meta = "已更新 · " + meta
+        snapshots.append(card(row(
+            icon("file-text" if kind in ("report", "markdown", "other") else "layout-grid"),
+            column(
+                text(artifacts.artifact_name(v), strong=True),
+                muted(meta),
+                muted(artifacts.artifact_description(v)),
+                gap="none",
+                flex=1,
+            ),
+            action("查看", "snapshot_" + str(v["id"]), openPanel="reader", icon="eye"),
+            wrap=True,
+        )))
+    if len(shown_artifacts) > 5:
+        snapshots.append(muted(f"另有 {len(shown_artifacts) - 5} 个成果，请在科研笔记 → 成果 查看。"))
     for v in declared:
         if v.get("quick_task"):
             snapshots.append(audit_card(v, (audits or {}).get(v["id"])))
@@ -3194,18 +3253,22 @@ def reply_main(state, request_id):
     cards = []
     for v in artifacts.for_reply(state, request_id):
         if v["artifact"] == "pdb":
-            cards.append(
-                row(
+            cards.append(card(row(
+                icon("layout-grid"),
+                column(
                     text(v["file"], strong=True),
-                    muted(f"{v['atoms']} 个原子 · v{v['id']}"),
-                    action(
-                        "三维预览与下载",
-                        "artifact_" + str(v["id"]),
-                        openPanel="reader",
-                        icon="eye",
-                    ),
-                )
-            )
+                    muted(f"结构 · v{v['id']} · {v['atoms']} 个原子"),
+                    gap="none",
+                    flex=1,
+                ),
+                action(
+                    "三维预览与下载",
+                    "artifact_" + str(v["id"]),
+                    openPanel="reader",
+                    icon="eye",
+                ),
+                wrap=True,
+            )))
         else:
             run = v.get("calculation", {})
             if "stdout" in run:
@@ -3361,6 +3424,20 @@ def update(state, key, value):
                                    sha=lab.digest(files[TRACE_FILES[source]]))
         else:
             return False
+        return True
+    if isinstance(key, str) and key.startswith("artifact_group_"):
+        if state.get("page") != "versions":
+            return False
+        try:
+            index = int(key[len("artifact_group_"):])
+        except ValueError:
+            return False
+        groups = artifacts.groups(state.get("versions", []))
+        if not 0 <= index < len(groups):
+            return False
+        state.update(version=groups[index]["latest"]["id"], detail="read")
+        for field in ("against", "diff_expanded", "diff_page", "source_index"):
+            state.pop(field, None)
         return True
     if key in ("diff_context", "diff_previous", "diff_next"):
         if state.get("page") != "versions" or state.get("detail") != "diff":

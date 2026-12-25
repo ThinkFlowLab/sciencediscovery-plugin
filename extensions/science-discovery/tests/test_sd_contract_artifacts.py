@@ -162,3 +162,47 @@ class SDVersionProvenanceContract(unittest.TestCase):
         self.assertEqual(v["sourcePath"], "reports/report.md")
         self.assertEqual(v["mediaType"], "text/markdown")
         self.assertEqual(v["baseVersionId"], "version-2")
+
+
+class SDArtifactListContract(unittest.TestCase):
+    def test_session_snapshots_group_into_artifact_rows(self):
+        from package.plugins.research import artifacts
+        state = dict(mode="report", active=0, branches=[dict(name="Q", notes=[])], versions=[], seq=0)
+        lab.save(state, "answer-1", "first answer", source=None, collect=False)
+        lab.save(state, "report-1", "report v1", source="report.md", collect=False)
+        lab.save(state, "report-2", "report v2", source="report.md", collect=False)
+        state["versions"][-2].update(origin="llm_declared", artifact_root=2,
+                                     origin_meta={"declaredPath": "report.md"})
+        state["versions"][-1].update(origin="llm_declared", artifact_root=2,
+                                     origin_meta={"declaredPath": "report.md"},
+                                     baseVersionId="version-2")
+        groups = artifacts.groups(state["versions"])
+        self.assertEqual(len(groups), 2)
+        declared = next(group for group in groups if group["name"] == "report.md")
+        self.assertEqual([v["text"] for v in declared["versions"]], ["report v1", "report v2"])
+        self.assertEqual(declared["latest"]["id"], 3)
+        self.assertEqual(declared["kind"], "markdown")
+
+    def test_artifact_row_selects_artifact_latest_and_limits_picker(self):
+        from package.plugins.research import extension as ui
+        state = dict(mode="report", page="versions", detail="read", active=0,
+                     branches=[dict(name="Q", notes=[])], versions=[], seq=0)
+        lab.save(state, "report-1", "report v1", source="report.md", collect=False)
+        lab.save(state, "other-1", "other body", source="notes.txt", collect=False)
+        groups = ui.artifacts.groups(state["versions"])
+        target = next(i for i, g in enumerate(groups) if g["name"] == "report.md")
+        self.assertTrue(ui.update(state, f"artifact_group_{target}", None))
+        self.assertEqual(state["version"], groups[target]["latest"]["id"])
+        self.assertEqual(state["detail"], "read")
+
+        def nodes(node):
+            yield node
+            for child in node.children or ():
+                yield from nodes(child)
+
+        board = list(nodes(ui.view(ui.PANEL, state)))
+        self.assertTrue(any(n.props.get("value") == "成果列表" for n in board))
+        picker = next(n for n in board if n.component == "Dropdown"
+                      and n.props.get("ariaLabel") == "选择版本")
+        self.assertEqual([item["key"] for item in picker.props["items"]],
+                         [str(v["id"]) for v in reversed(groups[target]["versions"])])

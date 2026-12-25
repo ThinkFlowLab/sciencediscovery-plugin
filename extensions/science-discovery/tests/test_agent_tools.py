@@ -341,6 +341,9 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(extension.declared_versions(state, "req")), 1)
         shown = str(extension.reply_view(state, "req", {"id": "outputs/analysis.md"}))
         self.assertEqual(shown.count("snapshot_1"), 1)
+        self.assertIn("analysis.md", shown)
+        self.assertIn("Markdown", shown)
+        self.assertIn("outputs/analysis.md", shown)
         self.assertNotIn("out_id", shown)
         self.assertNotIn("snapshot_1", str(extension.reply_view(state, "other")))
         state["versions"][0]["text"] = "stale"
