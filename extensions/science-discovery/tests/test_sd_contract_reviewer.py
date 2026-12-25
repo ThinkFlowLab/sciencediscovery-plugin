@@ -7,6 +7,7 @@ The full SD Reviewer Specialist subagent/evidence gateways remain host-blocked
 """
 import json, os, sys, unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -316,3 +317,13 @@ class SDReplyCardContract(unittest.TestCase):
         self.assertIn("报告结构完整", rendered)
         self.assertIn("reviewer_run_quick_1_", rendered)
         self.assertEqual(extension.request_for_version(state, 1), "req-1")
+
+
+class SDComposerReviewLevelContract(unittest.TestCase):
+    def test_auto_review_level_menu_is_in_composer_controls(self):
+        from package.plugins.research import extension
+        state = extension.unpack(SimpleNamespace(exists=False))
+        state.update(mode="report", automaticReviewLevel="deep", branches=[dict(name="Q", notes=[])])
+        rendered = str(extension.composer_controls(state))
+        self.assertIn("automatic_level", rendered)
+        self.assertIn("自动审查·深度", rendered)

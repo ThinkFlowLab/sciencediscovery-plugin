@@ -489,6 +489,13 @@ def composer_controls(state):
         picks.append(simple("文献", "it_papers", openPanel="notebook"))
     else:
         picks.append(simple("成果", "page_versions", openPanel="notebook"))
+    level = state.get("automaticReviewLevel") or "quick"
+    picks.append(menu(
+        "automatic_level", "自动审查级别",
+        [("quick", "快速（60 秒静默）"), ("deep", "深度（120 秒静默，冷却 5 分钟）")],
+        text("自动审查·" + ("深度" if level == "deep" else "快速"), size="small"),
+        "topLeft",
+    ))
     if mode != "tree":
         picks.append(notebook)
     line = row(*picks, gap="none", wrap=True)
@@ -3721,7 +3728,6 @@ def update(state, key, value):
                 state["active"] = v["branch"]
     elif key == "automatic_level" and value in ("quick", "deep"):
         state["automaticReviewLevel"] = value
-        state["page"] = "versions"
     elif key in (
         "page_tree",
         "page_papers",
