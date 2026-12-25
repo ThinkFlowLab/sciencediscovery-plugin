@@ -7,7 +7,7 @@ import threading
 
 from . import prompt_sd, runtime_client, artifacts, agent_tools, output_files
 from . import lab, diagram, setup_sd, structures, assist, composer
-from . import recovery, quick_review, sd_runner
+from . import recovery, sd_runner, reviewer, review_queue
 import asyncio, uuid, logging, time, math
 import json
 import re
@@ -489,6 +489,13 @@ def composer_controls(state):
         picks.append(simple("文献", "it_papers", openPanel="notebook"))
     else:
         picks.append(simple("成果", "page_versions", openPanel="notebook"))
+    level = state.get("automaticReviewLevel") or "quick"
+    picks.append(menu(
+        "automatic_level", "自动审查级别",
+        [("quick", "快速（60 秒静默）"), ("deep", "深度（120 秒静默，冷却 5 分钟）")],
+        text("自动审查·" + ("深度" if level == "deep" else "快速"), size="small"),
+        "topLeft",
+    ))
     if mode != "tree":
         picks.append(notebook)
     line = row(*picks, gap="none", wrap=True)
@@ -1273,9 +1280,19 @@ def view(slot, state, image_url=None, files=None, preview=None):
     if page == "versions":
         export = action("导出研究包", "export_sd", openPanel="reader")
         enabled = state.get("automaticReviewEnabled") is True
+        auto_level = state.get("automaticReviewLevel") or "quick"
+        active_reviews = any(
+            isinstance(task, dict) and task.get("status") in ("queued", "running")
+            for task in (state.get("review_tasks") or [])
+        )
         control = row(action("关闭自动审查" if enabled else "开启自动审查",
                              "quick_disable" if enabled else "quick_enable", type="text"),
-                      muted("本会话 · 快速 · 登记 Markdown 后约 1 分钟检查引用"), wrap=True)
+                      *([menu("automatic_level", "自动审查级别",
+                              [("quick", "快速（60 秒静默）"), ("deep", "深度（120 秒静默，冷却 5 分钟）")],
+                              text("快速" if auto_level == "quick" else "深度", strong=True))]
+                        if enabled else []),
+                      *([action("取消审查队列", "reviewer_cancel", type="text")] if active_reviews else []),
+                      muted("本会话 · 登记报告后按静默窗口自动审查 · 手动任务优先"), wrap=True)
         if not versions:
             return panel(
                 section("成果版本", export),
@@ -1636,6 +1653,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
             ),
             tabs,
             column(*details),
+            reviewer_section(state, v),
         )
     if page == "evolve":
         d = state.get("design")
@@ -3098,36 +3116,244 @@ def declared_versions(state, request_id):
             and lab.digest(v["text"]) == v.get("sha")]
 
 
-def audit_card(v, result):
-    title = row(tag("快速"), text(Path(v["file"]).name, strong=True), wrap=True)
+def _reviewer_live(state, result):
+    return bool(
+        isinstance(result, dict)
+        and result.get("id") in (state.get("_reviewer_live") or ())
+    )
+
+
+def _reviewer_status(result):
     if not result:
-        wait = max(0, math.ceil(v["quick_task"]["dueAt"] - time.time()))
-        return row(title, muted("等待审查 · 约 1 分钟" if wait else "正在审查"),
-                   action("查看审查", "audit_" + str(v["id"]), type="text"), wrap=True)
-    if result.get("error"):
-        return card(title, muted(result["error"]))
-    task = result["task"]
-    if task["status"] != "completed":
-        return card(title, muted("本次审查失败，未得出结论。"))
-    r = result["review"]
-    summary = {"SKIPPED": "未发现可解析的引用，已跳过引用检查。",
-               "REVISE_AND_RETRY": "请复核引用与证据。",
-               "ACCEPT_AND_PROCEED": "未发现引用格式或关联问题。"}[r["decision"]]
-    return card(title, text(summary), *(text(f) for f in r["findings"]),
-                muted("仅检查格式与来源关联。未核验论点，也未复算。"))
+        return tag("未审查", "default")
+    status = result.get("status")
+    if status == "running":
+        return tag("审查中", "processing")
+    if status == "completed":
+        color = {
+            "ACCEPT_AND_PROCEED": "success",
+            "REVISE_AND_RETRY": "warning",
+            "INCONCLUSIVE": "default",
+        }.get(result.get("decision"), "default")
+        label = reviewer.DECISIONS.get(result.get("decision"), "已完成")
+        return tag(label, color)
+    if status == "failed":
+        return tag("失败", "error")
+    if status == "interrupted":
+        return tag("已中断", "warning")
+    if status == "cancelled":
+        return tag("已停止", "warning")
+    if status == "stale":
+        return tag("已过期", "warning")
+    return tag("未审查", "default")
+
+
+def _reviewer_level(result):
+    if not isinstance(result, dict):
+        return ""
+    return reviewer.LEVELS.get(result.get("level"), {}).get("label", result.get("level") or "")
+
+
+def _reviewer_body(result, compact=False):
+    if not result:
+        return [muted("尚未审查。")]
+    status = result.get("status")
+    if status == "running":
+        model = result.get("model") or "会话模型"
+        return [muted(f"正在{_reviewer_level(result)}审查 · {model}")]
+    if status == "failed":
+        return [muted("本次审查失败：" + str(result.get("error") or "请稍后重试。"))]
+    if status == "interrupted":
+        return [muted("上次审查已中断，可重新运行。")]
+    if status == "cancelled":
+        return [muted(str(result.get("error") or "本次审查已由用户停止。"))]
+    if status == "stale":
+        return [muted("版本内容已变化，该结果已过期，不再适用。")]
+    items = []
+    checks = (result.get("formatChecks") or {}).get("findings") or []
+    if checks:
+        items.append(muted("格式预检：" + "；".join(str(x) for x in checks)))
+    summary = result.get("summary")
+    if summary:
+        items.append(text(str(summary)))
+    findings = result.get("findings") or []
+    limit = 2 if compact else len(findings)
+    for finding in findings[:limit]:
+        if not isinstance(finding, dict):
+            continue
+        severity = finding.get("severity") or "medium"
+        head = []
+        if finding.get("location"):
+            head.append(text(str(finding["location"]), strong=True))
+        issue_items = [
+            row(tag({"high": "高", "critical": "高", "medium": "中", "warning": "中", "low": "低"}.get(severity, "中"),
+                    {"high": "error", "critical": "error", "medium": "warning", "warning": "warning", "low": "default"}.get(severity, "warning")),
+                *(head or []), wrap=True),
+            text(str(finding.get("issue") or "")),
+        ]
+        if finding.get("advice"):
+            issue_items.append(muted("建议：" + str(finding["advice"])))
+        items.append(column(*issue_items, gap="sm"))
+    if compact and len(findings) > limit:
+        items.append(muted(f"另有 {len(findings) - limit} 条问题，请在成果中查看。"))
+    elapsed = result.get("elapsed")
+    meta = "绑定 v{} · {} · {}".format(
+        result.get("versionId"),
+        str(result.get("sha") or "")[:12],
+        _reviewer_level(result),
+    )
+    if result.get("model"):
+        meta += " · " + str(result["model"])
+    if isinstance(elapsed, (int, float)):
+        meta += f" · {elapsed:.1f} 秒"
+    items.append(muted(meta))
+    notes = result.get("notChecked") or []
+    disclaimer = "仅依据冻结版本与已捕获证据，未访问外部资料或重新计算。"
+    if notes:
+        labels = {"claim_support": "主张支持", "citation_identity": "引用身份",
+                  "computation": "数值复算"}
+        rendered = []
+        for note in notes:
+            if isinstance(note, dict):
+                name = labels.get(note.get("check"), str(note.get("check") or "未检查"))
+                reason = str(note.get("reason") or "")
+                rendered.append(name + ("（" + reason + "）" if reason else ""))
+            elif note:
+                rendered.append(str(note))
+        if rendered:
+            disclaimer += "未检查：" + "、".join(rendered) + "。"
+    completion = result.get("completeness")
+    if isinstance(completion, dict):
+        status = {"complete": "完整", "incomplete": "不完整"}.get(
+            completion.get("status"), "未确认（宿主未提供任务交付物要求）")
+        disclaimer += "交付完整性：" + status + "。"
+    items.append(muted(disclaimer))
+    return items
+
+
+def _reviewer_actions(v, result):
+    if reviewer.validate(v):
+        return []
+    done = isinstance(result, dict) and result.get("status") in (
+        "completed", "failed", "interrupted", "cancelled"
+    )
+    prefix = "重新" if done else ""
+    return [
+        action(prefix + "快速审查",
+               f"reviewer_run_quick_{v['id']}_{v['sha'][:16]}", type="text"),
+        action(prefix + "深度审查",
+               f"reviewer_run_deep_{v['id']}_{v['sha'][:16]}", type="text"),
+    ]
+
+
+def reviewer_section(state, v):
+    result = reviewer.current(v, live=_reviewer_live(state, v.get("reviewer")), state=state)
+    items = [section("Reviewer 模型复核", _reviewer_status(result))]
+    validation = reviewer.validate(v)
+    if validation:
+        items.append(muted(validation))
+    if result is not None:
+        items.extend(_reviewer_body(result))
+    elif not validation:
+        items.append(muted(
+            "使用当前会话模型审查该版本的冻结正文和已捕获证据。"
+            "不调用工具、不联网、不复算数值。"
+        ))
+    live = isinstance(result, dict) and result.get("status") == "running"
+    if not validation and not live:
+        actions = _reviewer_actions(v, result)
+        if actions:
+            items.append(row(*actions, wrap=True, gap="sm"))
+    if live and isinstance(result, dict) and result.get("id"):
+        items.append(row(action("停止审查", "reviewer_stop_" + str(result["id"]), type="text")))
+    return card(column(*items, gap="sm"))
+
+
+def reviewer_reply_card(state, v):
+    result = reviewer.current(v, live=_reviewer_live(state, v.get("reviewer")), state=state)
+    heads = [tag("Reviewer"), _reviewer_status(result)]
+    if isinstance(result, dict) and result.get("status") == "completed":
+        heads.append(muted(f"{_reviewer_level(result)} · {result.get('model') or '会话模型'}"))
+    items = [row(*heads, wrap=True)]
+    items.extend(_reviewer_body(result, compact=True))
+    live = isinstance(result, dict) and result.get("status") == "running"
+    if live:
+        items.append(muted("正在审查…"))
+        if isinstance(result, dict) and result.get("id"):
+            items.append(row(action("停止审查", "reviewer_stop_" + str(result["id"]),
+                                    type="text")))
+    else:
+        actions = _reviewer_actions(v, result)
+        if result and result.get("status") == "completed":
+            actions.append(action("在成果中查看", "cv_read_" + str(v["id"]),
+                                  type="link", openPanel="notebook"))
+        if actions:
+            items.append(row(*actions, wrap=True, gap="sm"))
+    return card(*items)
+
+
+
+
+def reply_version_for(state, request_id):
+    """The report version produced by this assistant request, if any."""
+    vid = (state.get("reply_versions") or {}).get(request_id)
+    if vid is None and request_id == state.get("last_reply"):
+        vid = state.get("reply_version")
+    if vid is None:
+        for v in state.get("versions", []):
+            if (isinstance(v, dict)
+                    and (v.get("reply_request") or v.get("request_id")) == request_id):
+                return v
+        return None
+    return next((v for v in state.get("versions", [])
+                 if isinstance(v, dict) and v.get("id") == vid), None)
+
+
+def reviewer_versions_for_reply(state, request_id):
+    v = reply_version_for(state, request_id)
+    if not isinstance(v, dict) or reviewer.validate(v) is not None:
+        return []
+    if v.get("reviewer"):
+        return [v]
+    if any(
+        isinstance(task, dict)
+        and task.get("status") in ("queued", "running", "completed", "failed", "cancelled")
+        and any(isinstance(t, dict) and t.get("versionId") == v.get("id")
+                for t in (task.get("versions") or []))
+        for task in (state.get("review_tasks") or [])
+    ):
+        return [v]
+    return []
+
+
+def request_for_version(state, version_id):
+    for request_id, vid in (state.get("reply_versions") or {}).items():
+        if vid == version_id:
+            return request_id
+    for v in state.get("versions", []):
+        if isinstance(v, dict) and v.get("id") == version_id:
+            return v.get("reply_request") or v.get("request_id")
+    return None
 
 
 def reply_view(state, request_id, entries=None, audits=None):
     entries = entries or {}
     body = reply_main(state, request_id)
     declared = declared_versions(state, request_id)
-    if not entries and not declared:
+    reply_reviewed = reviewer_versions_for_reply(state, request_id)
+    if not entries and not declared and not reply_reviewed:
         return body
     snapshots = [row(action(f"{v['file']} · v{v['id']}", "snapshot_" + str(v["id"]),
                              openPanel="reader", icon="file-text")) for v in declared]
+    seen = set()
     for v in declared:
-        if v.get("quick_task"):
-            snapshots.append(audit_card(v, (audits or {}).get(v["id"])))
+        if reviewer.validate(v) is None or v.get("reviewer"):
+            snapshots.append(reviewer_reply_card(state, v))
+            seen.add(v.get("id"))
+    for v in reply_reviewed:
+        if v.get("id") not in seen:
+            snapshots.append(reviewer_reply_card(state, v))
+            seen.add(v.get("id"))
     published = {v["file"] for v in declared}
     names = {
         v["file"]
@@ -3500,6 +3726,8 @@ def update(state, key, value):
             state["page"] = key[3:]
             if key in ("go_evolve", "go_papers"):
                 state["active"] = v["branch"]
+    elif key == "automatic_level" and value in ("quick", "deep"):
+        state["automaticReviewLevel"] = value
     elif key in (
         "page_tree",
         "page_papers",
@@ -3846,6 +4074,11 @@ class Research:
         self.stops = {}
         self.study_controls = {}
         self.study_graphs = {}
+        self.reviewer_jobs = {}
+        self.reviewer_busy = set()
+        self.reviewer_stops = {}
+        self.review_draining = set()
+        self.review_queue_running = set()
 
     def register(self, registrar):
         for slot in SLOTS:
@@ -4013,21 +4246,24 @@ class Research:
                 controls = composer_controls(dict(mode="tree", idea_live=dict(token=token)))
                 return await next_handler(Event(event.event_type, replace(req, root=controls)))
         state = unpack(await recovery.get(ops, STATE))
+        current_sid = self.sid(ops)
+        state["_reviewer_live"] = {
+            job_id for job_id, owner in self.reviewer_jobs.items()
+            if owner[0] == current_sid
+        }
         if (req.target.slot_id == PANEL and req.target.instance_key != "reader"
                 and state.get("picker") == "carry"):
             msg = await continuity.perform(ops, state, "list")
             if not state.get("carry_note") or not state.get("shelf"):
                 state["carry_note"] = msg
         if req.target.slot_id == AFTER:
-            audits = {v["id"]: quick_review.schedule(ops, STATE, state, v)
-                      for v in declared_versions(state, req.target.instance_key) if v.get("quick_task")}
             entries = await output_files.listed_entries(
                 ops, state.get("outputs", {}).get(req.target.instance_key, {})
             )
             return await next_handler(
                 Event(
                     event.event_type,
-                    replace(req, root=reply_view(state, req.target.instance_key, entries, audits)),
+                    replace(req, root=reply_view(state, req.target.instance_key, entries)),
                 )
             )
         if (req.target.slot_id == PANEL and req.target.instance_key != "reader"
@@ -4297,6 +4533,243 @@ class Research:
                 )
             except Exception:
                 logging.getLogger(__name__).debug("Research frame unavailable: %s", slot)
+
+    async def commit_reviewer(self, ops, job_id, result, track=True):
+        """Attach a Reviewer result without overwriting a newer state write."""
+        for _ in range(4):
+            snap = await recovery.get(ops, STATE)
+            fresh = unpack(snap)
+            if not reviewer.save_result(
+                fresh, result.get("versionId"), result.get("sha"), job_id, result
+            ):
+                return False
+            if (track and result.get("status") in ("completed", "failed", "cancelled")):
+                version = reviewer.find_version(
+                    fresh, result.get("versionId"), str(result.get("sha") or "")[:16]
+                )
+                if version:
+                    review_queue.record_manual_review(
+                        fresh, version, result.get("level") or "quick",
+                        result.get("id"), status=result.get("status"),
+                        error=result.get("error") or None, now=result.get("finishedAt"),
+                        reviews=[result] if result.get("status") == "completed" else None,
+                        session_id=self.sid(ops)[1],
+                    )
+            try:
+                await recovery.put(ops, STATE, fresh, expected_version=snap.version)
+                return True
+            except RuntimeError:
+                continue
+        return False
+
+    def admit_review_tasks(self, state, versions, request_id):
+        """Persist automatic Reviewer queue tasks for report versions."""
+        if state.get("automaticReviewEnabled") is not True:
+            return 0
+        level = state.get("automaticReviewLevel")
+        if level not in ("quick", "deep"):
+            level = "quick"
+        now = time.time()
+        admitted = 0
+        for version in versions:
+            if not review_queue.report_candidate(version):
+                continue
+            if not isinstance(version.get("sha"), str):
+                continue
+            try:
+                review_queue.admit_automatic(
+                    state, version, source_run=request_id, level=level, now=now)
+                admitted += 1
+            except ValueError:
+                continue
+        return admitted
+
+    async def finish_review_task(self, ops, task_id, status, result_id, error,
+                                 reviews=None):
+        for _ in range(4):
+            snap = await recovery.get(ops, STATE)
+            fresh = unpack(snap)
+            review_queue.finish_task(
+                fresh, task_id, status, resultId=result_id, error=error,
+                reviews=reviews, session_id=self.sid(ops)[1])
+            try:
+                await recovery.put(ops, STATE, fresh, expected_version=snap.version)
+                return True
+            except RuntimeError:
+                continue
+        return False
+
+    async def drain_reviews(self, ops):
+        """Run due durable Reviewer tasks (manual priority; automatic quiet/cooldown)."""
+        sid = self.sid(ops)
+        if not sid or sid in self.review_draining:
+            return 0
+        self.review_draining.add(sid)
+        ran = 0
+        try:
+            while True:
+                snap = await recovery.get(ops, STATE)
+                state = unpack(snap)
+                now = time.time()
+                recovered = False
+                for task in review_queue.tasks(state):
+                    if (isinstance(task, dict) and task.get("status") == "running"
+                            and task.get("id") not in self.review_queue_running):
+                        task.update(status="queued", updatedAt=now,
+                                    error="服务已重启，审查任务已重新排队。")
+                        recovered = True
+                if recovered:
+                    await recovery.put(ops, STATE, state, expected_version=snap.version)
+                    continue
+                task = review_queue.pick_next(state, now=now)
+                if not task:
+                    break
+                review_queue.refresh_targets(state, task)
+                if task.get("status") == "superseded":
+                    await recovery.put(ops, STATE, state, expected_version=snap.version)
+                    continue
+                review_queue.start_task(state, task["id"], now=now)
+                try:
+                    await recovery.put(ops, STATE, state, expected_version=snap.version)
+                except RuntimeError:
+                    continue
+                self.review_queue_running.add(task["id"])
+                status, result_id, error = "completed", None, None
+                completed_reviews = []
+                try:
+                    for target in list(task.get("versions") or []):
+                        fresh = unpack(await recovery.get(ops, STATE))
+                        version = reviewer.find_version(
+                            fresh, target["versionId"], target["sha"][:16])
+                        if not version or reviewer.validate(version):
+                            status = "skipped"
+                            continue
+                        await self.run_reviewer(
+                            ops, fresh, version, task["reviewLevel"],
+                            RenderTarget(sid[1], PANEL, PKG, "notebook"), track=False,
+                            checkpoint_id=task.get("checkpointMessageId"))
+                        after = unpack(await recovery.get(ops, STATE))
+                        checked = reviewer.find_version(
+                            after, target["versionId"], target["sha"][:16])
+                        outcome = (checked or {}).get("reviewer") or {}
+                        result_id = outcome.get("id") or result_id
+                        if outcome.get("status") == "failed":
+                            status, error = "failed", outcome.get("error")
+                        elif outcome.get("status") == "cancelled":
+                            status, error = "cancelled", outcome.get("error")
+                        elif outcome.get("status") != "completed" and status == "completed":
+                            status = "failed"
+                        elif outcome.get("status") == "completed":
+                            completed_reviews.append(outcome)
+                    await self.finish_review_task(
+                        ops, task["id"], status, result_id, error,
+                        reviews=completed_reviews if status == "completed" else None)
+                    ran += 1
+                finally:
+                    self.review_queue_running.discard(task["id"])
+            return ran
+        finally:
+            self.review_draining.discard(sid)
+
+    async def run_reviewer(self, ops, state, version, level, target, *, track=True,
+                           checkpoint_id=None):
+        sid = self.sid(ops)
+        busy_key = (sid, version["id"], version["sha"])
+        if busy_key in self.reviewer_busy:
+            return False
+        self.reviewer_busy.add(busy_key)
+        targets = [(PANEL, "notebook")]
+        if target.slot_id == AFTER:
+            targets.append((AFTER, target.instance_key))
+        else:
+            request_id = request_for_version(state, version.get("id"))
+            if request_id:
+                targets.append((AFTER, request_id))
+        job_id = None
+        try:
+            try:
+                model_name = await assist.session_model(ops)
+            except Exception as exc:
+                job = reviewer.failed_job(
+                    version, level, reviewer.error_text(exc),
+                    checkpoint_id=checkpoint_id, session_id=sid[1])
+                await self.commit_reviewer(ops, None, job, track=track)
+                await self.render_targets(ops, targets)
+                return True
+            snap = await recovery.get(ops, STATE)
+            fresh = unpack(snap)
+            current = reviewer.find_version(
+                fresh, version["id"], version["sha"][:16]
+            )
+            if not current or reviewer.validate(current):
+                return False
+            try:
+                job = reviewer.start_job(
+                    fresh, current, level, model_name,
+                    checkpoint_id=checkpoint_id, session_id=sid[1])
+            except Exception as exc:
+                job = reviewer.failed_job(
+                    current, level, reviewer.error_text(exc), model_name,
+                    checkpoint_id=checkpoint_id, session_id=sid[1],
+                )
+                reviewer.save_result(
+                    fresh, current["id"], current["sha"], None, job
+                )
+                try:
+                    await recovery.put(ops, STATE, fresh, expected_version=snap.version)
+                except RuntimeError:
+                    pass
+                await self.render_targets(ops, targets)
+                return True
+            job_id = job["id"]
+            self.reviewer_jobs[job_id] = (sid, current["id"], current["sha"])
+            reviewer.begin_job(current, job)
+            stop = asyncio.Event()
+            self.reviewer_stops[job_id] = stop
+            try:
+                await recovery.put(ops, STATE, fresh, expected_version=snap.version)
+            except RuntimeError:
+                self.reviewer_jobs.pop(job_id, None)
+                self.reviewer_stops.pop(job_id, None)
+                job_id = None
+                return False
+            await self.render_targets(ops, targets)
+            model_task = asyncio.create_task(
+                reviewer.run_model(fresh, current, level, model_name, job)
+            )
+            stop_task = asyncio.create_task(stop.wait())
+            try:
+                await asyncio.wait(
+                    {model_task, stop_task}, return_when=asyncio.FIRST_COMPLETED
+                )
+                if stop.is_set():
+                    model_task.cancel()
+                    await asyncio.gather(model_task, return_exceptions=True)
+                    result = reviewer.cancelled_result(job, "用户已停止审查。")
+                else:
+                    stop_task.cancel()
+                    await asyncio.gather(stop_task, return_exceptions=True)
+                    try:
+                        result = model_task.result()
+                    except Exception as exc:
+                        logging.getLogger(__name__).info(
+                            "Reviewer failed (%s)", type(exc).__name__
+                        )
+                        result = reviewer.failed_result(
+                            job, reviewer.error_text(exc))
+            finally:
+                for pending in (model_task, stop_task):
+                    if not pending.done():
+                        pending.cancel()
+                await asyncio.gather(model_task, stop_task, return_exceptions=True)
+            await self.commit_reviewer(ops, job_id, result, track=track)
+            await self.render_targets(ops, targets)
+            return True
+        finally:
+            if job_id:
+                self.reviewer_jobs.pop(job_id, None)
+                self.reviewer_stops.pop(job_id, None)
+            self.reviewer_busy.discard(busy_key)
 
     async def validate_dataset(self, ops, state, snapshot):
         """Own one probe across dependency setup and the verified MCP call.
@@ -4768,15 +5241,87 @@ class Research:
                 if (target.slot_id == PANEL and target.instance_key == "notebook"
                         and sid and target.session_id == sid[1] and state.get("page") == "versions"):
                     state["automaticReviewEnabled"] = key == "quick_enable"
+                    if key == "quick_enable" and state.get("automaticReviewLevel") not in ("quick", "deep"):
+                        state["automaticReviewLevel"] = "quick"
                     await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                     await self.render_targets(ops, [(PANEL, "notebook")])
                 return receipt
-            if key.startswith("audit_"):
+            if key == "reviewer_cancel":
                 target = event.event_input.target
-                if (target.slot_id == AFTER and sid and target.session_id == sid[1]
-                        and any(key == "audit_" + str(v["id"]) and v.get("quick_task")
-                                for v in declared_versions(state, target.instance_key))):
-                    await self.render_targets(ops, [(AFTER, target.instance_key)])
+                if (sid and target.slot_id == PANEL
+                        and target.instance_key in ("", "notebook")
+                        and target.session_id == sid[1]):
+                    snap = await recovery.get(ops, STATE)
+                    fresh = unpack(snap)
+                    count = review_queue.cancel(fresh, now=time.time())
+                    if count:
+                        try:
+                            await recovery.put(ops, STATE, fresh, expected_version=snap.version)
+                        except RuntimeError:
+                            pass
+                    for job_id, owner in list(self.reviewer_jobs.items()):
+                        if owner and owner[0] == sid:
+                            stop = self.reviewer_stops.get(job_id)
+                            if stop is not None:
+                                stop.set()
+                    await self.render_targets(ops, [(PANEL, "notebook")])
+                return receipt
+            if key.startswith("reviewer_stop_"):
+                target = event.event_input.target
+                if not sid or target.session_id != sid[1]:
+                    return receipt
+                job_id = key[len("reviewer_stop_"):]
+                owner = self.reviewer_jobs.get(job_id)
+                if not owner or owner[0] != sid:
+                    return receipt
+                if target.slot_id == AFTER:
+                    candidates = list(declared_versions(state, target.instance_key))
+                    reply_version = reply_version_for(state, target.instance_key)
+                    if reply_version and reply_version not in candidates:
+                        candidates.append(reply_version)
+                else:
+                    candidates = (
+                        state.get("versions", [])
+                        if target.slot_id == PANEL and target.instance_key in ("", "notebook")
+                        and state.get("page") == "versions" else ()
+                    )
+                if not any(
+                    isinstance(v.get("reviewer"), dict)
+                    and v["reviewer"].get("id") == job_id
+                    and v["reviewer"].get("status") == "running"
+                    for v in candidates
+                ):
+                    return receipt
+                stop = self.reviewer_stops.get(job_id)
+                if stop is not None:
+                    stop.set()
+                return receipt
+            if key.startswith("reviewer_run_"):
+                target = event.event_input.target
+                parsed = reviewer.parse_key(key)
+                if not sid or not parsed or target.session_id != sid[1]:
+                    return receipt
+                level, version_id, sha_prefix = parsed
+                version = reviewer.find_version(state, version_id, sha_prefix)
+                if not version:
+                    return receipt
+                if target.slot_id == AFTER:
+                    allowed = any(
+                        v.get("id") == version["id"] and v.get("sha") == version["sha"]
+                        for v in declared_versions(state, target.instance_key)
+                    )
+                    reply_version = reply_version_for(state, target.instance_key)
+                    if (not allowed and reply_version
+                            and reply_version.get("id") == version["id"]
+                            and reply_version.get("sha") == version["sha"]):
+                        allowed = True
+                elif target.slot_id == PANEL and target.instance_key in ("", "notebook"):
+                    allowed = state.get("page") == "versions"
+                else:
+                    allowed = False
+                if not allowed or reviewer.validate(version):
+                    return receipt
+                await self.run_reviewer(ops, state, version, level, target)
                 return receipt
             if key.startswith("snapshot_"):
                 target = event.event_input.target
@@ -5346,6 +5891,10 @@ class Research:
 
     async def start(self, event, ops, next_handler):
         output = await next_handler(event)
+        try:
+            await self.drain_reviews(ops)
+        except Exception:
+            logging.getLogger(__name__).debug("Reviewer queue drain skipped")
         sid = self.sid(ops)
         if sid:
             req, when = self.requests.pop(sid, (None, 0))
@@ -5965,11 +6514,9 @@ class Research:
                         for version in declared:
                             version["reply_request"] = display
                     remembered = await output_files.remember(ops, st, display, paths)
-                    audits = quick_review.admit(st, declared, data)
-                    if remembered or saved or audits or (declared and display != req):
+                    admitted = self.admit_review_tasks(st, declared, data.get("request_id"))
+                    if remembered or saved or admitted or (declared and display != req):
                         await recovery.put(ops, STATE, st, expected_version=snap.version)
-                        for version in audits:
-                            quick_review.schedule(ops, STATE, st, version)
                     if remembered or saved or declared:
                         await self.repaint(ops, dict(request=display))
             if data.get("agent_action"):
@@ -6222,6 +6769,11 @@ class Research:
                         last_reply=data["request_id"],
                         reply_version=state["versions"][-1]["id"],
                     )
+                    mapping = dict(state.get("reply_versions") or {})
+                    mapping[data["request_id"]] = state["versions"][-1]["id"]
+                    state["reply_versions"] = dict(list(mapping.items())[-64:])
+                self.admit_review_tasks(
+                    state, [state["versions"][-1]], data.get("request_id"))
             await recovery.put(ops, STATE, state, expected_version=snap.version)
             if (
                 data
@@ -6436,8 +6988,6 @@ class Research:
             pending = self.inflight.get(self.sid(ops))
             if pending and not pending.get("lookup_only"):
                 for c, o in zip(calls, outputs):
-                    if tool_target(c) == "declare_artifact":
-                        quick_review.receipt(pending, c.tool_call_id, o.text)
                     paths = output_files.paths(c)
                     if paths and getattr(o.result, "success", None) is not False:
                         pending.setdefault("delivered", []).extend(paths)
