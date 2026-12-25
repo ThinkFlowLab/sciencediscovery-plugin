@@ -1,6 +1,7 @@
 """Model-proposed files stay in the session. Export is always initiated by the reader."""
 
 import json, math, re
+from pathlib import Path
 from . import lab
 
 FENCE = re.compile(
@@ -135,3 +136,104 @@ def for_reply(s, req):
         and v.get("artifact_request") == req
         and v.get("artifact") in ("pdb", "py")
     ]
+
+
+# Display-only grouping close to SD Desktop's artifact list. Host CAS and the
+# Project catalog are unavailable here, so these groups are derived from the
+# session's immutable snapshots; they never replace the stored version ids.
+STAGE_NAMES = {
+    "tree": "研究树",
+    "evolve": "演化结果",
+    "literature": "文献综述",
+    "design": "实验设计",
+    "analysis": "数据分析",
+    "review": "证据复核",
+    "report": "研究报告",
+}
+
+KIND_LABELS = {
+    "report": "报告",
+    "markdown": "Markdown",
+    "figure": "图表",
+    "dataset": "数据集",
+    "structure": "结构",
+    "notebook": "Notebook",
+    "html": "HTML",
+    "latex": "LaTeX",
+    "json": "JSON",
+    "script": "脚本",
+    "other": "文件",
+}
+
+SUFFIX_KINDS = {
+    ".csv": "dataset", ".tsv": "dataset", ".xlsx": "dataset", ".xls": "dataset",
+    ".json": "json", ".ipynb": "notebook", ".html": "html", ".htm": "html",
+    ".tex": "latex", ".md": "markdown", ".markdown": "markdown",
+    ".py": "script", ".pdb": "structure", ".cif": "structure",
+    ".png": "figure", ".jpg": "figure", ".jpeg": "figure", ".svg": "figure",
+}
+
+
+def artifact_kind(v):
+    if v.get("artifact") == "pdb":
+        return "structure"
+    if v.get("artifact") == "py":
+        return "script"
+    suffix = Path(str(v.get("file") or "")).suffix.lower()
+    if suffix in SUFFIX_KINDS:
+        return SUFFIX_KINDS[suffix]
+    if v.get("stage") == "report" or suffix in (".md", ".markdown"):
+        return "report"
+    return "other"
+
+
+def artifact_id(v):
+    """Stable identity of one artifact inside the current session."""
+    if v.get("artifact_root"):
+        return "artifact-" + str(v["artifact_root"])
+    if v.get("file"):
+        return "file-" + str(v["file"])
+    return "answer-" + str(v.get("branch", 0)) + "-" + str(v.get("stage") or "chat")
+
+
+def artifact_name(v):
+    file = v.get("file")
+    if file:
+        source = v.get("sourcePath") or (v.get("origin_meta") or {}).get("declaredPath") or file
+        return Path(str(source)).name or Path(str(file)).name
+    label = STAGE_NAMES.get(v.get("stage"), "会话成果")
+    path = v.get("path") or []
+    return " · ".join([str(x) for x in path[-1:]] + [label])
+
+
+def artifact_size(v):
+    text = v.get("text")
+    return len(text.encode()) if isinstance(text, str) else 0
+
+
+def artifact_description(v):
+    path = v.get("sourcePath") or (v.get("origin_meta") or {}).get("declaredPath") or v.get("file")
+    return str(path) if path else "会话正文快照"
+
+
+def groups(versions):
+    """One group per artifact, newest artifact first; versions stay ascending."""
+    buckets = {}
+    for v in versions or []:
+        if not isinstance(v, dict) or type(v.get("id")) is not int:
+            continue
+        buckets.setdefault(artifact_id(v), []).append(v)
+    result = []
+    for key, items in buckets.items():
+        items.sort(key=lambda item: item["id"])
+        latest = items[-1]
+        result.append({
+            "id": key,
+            "name": artifact_name(latest),
+            "kind": artifact_kind(latest),
+            "description": artifact_description(latest),
+            "versions": items,
+            "latest": latest,
+        })
+    result.sort(key=lambda group: group["latest"]["id"], reverse=True)
+    return result

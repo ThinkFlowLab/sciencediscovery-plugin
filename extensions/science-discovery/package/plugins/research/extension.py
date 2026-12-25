@@ -1271,7 +1271,11 @@ def view(slot, state, image_url=None, files=None, preview=None):
             elements.append(msg("该文件不可用或宿主不支持预览。"))
         return panel(*elements)
     if page == "versions":
-        export = action("导出研究包", "export_sd", openPanel="reader")
+        export = row(
+            action("导出研究包", "export_sd", openPanel="reader"),
+            action("导出记录", "page_export_history", type="text"),
+            wrap=True,
+        )
         enabled = state.get("automaticReviewEnabled") is True
         control = row(action("关闭自动审查" if enabled else "开启自动审查",
                              "quick_disable" if enabled else "quick_enable", type="text"),
@@ -1283,6 +1287,39 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 msg("切换到科研模式并完成一轮对话，或在预览页保存一份文本快照。"),
             )
         v = next((x for x in versions if x["id"] == state.get("version")), versions[-1])
+        # Group the session's snapshots into artifact rows. SD's catalog is
+        # Project-scoped, so only the current session can be listed here.
+        artifact_groups = artifacts.groups(versions)
+        selected_group = next(
+            (g for g in artifact_groups if any(x["id"] == v["id"] for x in g["versions"])),
+            None,
+        )
+        version_choices = selected_group["versions"] if selected_group else versions
+        artifact_rows = []
+        for i, group in enumerate(artifact_groups):
+            latest = group["latest"]
+            label = group["name"]
+            if len(label) > 42:
+                label = label[:41].rstrip() + "…"
+            active = group is selected_group
+            artifact_rows.append(row(
+                action(
+                    label,
+                    f"artifact_group_{i}",
+                    openPanel="notebook",
+                    **({"type": "link", "color": "blue"} if active else {"type": "text"}),
+                ),
+                muted(
+                    f"{artifacts.KIND_LABELS.get(group['kind'], '文件')} · "
+                    f"v{latest['id']} · {len(group['versions'])} 版"
+                ),
+                justify="between",
+                wrap=True,
+            ))
+        artifact_list = card(
+            section("成果列表", muted(f"{len(artifact_groups)} 个成果")),
+            *artifact_rows,
+        )
         from . import evidence
         project = evidence.project_action(v)
         materials = None if project else evidence.reproduction(state, v)
@@ -1306,7 +1343,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
         picker = menu(
             "version",
             "选择版本",
-            [(str(x["id"]), title(x)) for x in reversed(versions)],
+            [(str(x["id"]), title(x)) for x in reversed(version_choices)],
             text(title(v), strong=True),
             "bottomLeft",
         )
@@ -1618,6 +1655,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
         return panel(
             section(f"成果版本　已保存 {len(versions)} / {lab.VERSION_LIMIT}", export),
             control,
+            artifact_list,
             card(
                 row(icon("file-text"), picker, wrap=True),
                 *([muted("附测试复算会读取并附上冻结的测试源码、基线和优选代码。请先核对分享权限。"
@@ -1637,6 +1675,40 @@ def view(slot, state, image_url=None, files=None, preview=None):
             tabs,
             column(*details),
         )
+    if page == "export_history":
+        from . import export_history
+
+        rows = state.get("_export_history_rows") or []
+        all_rows = state.get("_export_history_all") or []
+        projects = state.get("_export_history_projects") or []
+        project = state.get("export_filter") or "all"
+        choices = [("all", "全部项目"), *[(item, item) for item in projects]]
+        filters = row(
+            menu("export_filter", "项目筛选", choices,
+                 text("全部项目" if project == "all" else str(project), strong=True)),
+            entry("export_search", "搜索文件名或会话标题，回车搜索"),
+            wrap=True,
+        )
+        items = [
+            section("导出记录", action("返回成果", "page_versions", type="text")),
+            filters,
+            muted(f"共 {len(all_rows)} 条 · 当前显示 {len(rows)} 条"),
+        ]
+        if not rows:
+            items.append(msg("还没有导出记录。" if not all_rows else "没有匹配的导出记录。"))
+        for item in rows:
+            meta = " · ".join(filter(None, (
+                export_history.format_bytes(item.get("bytes")),
+                export_history.saved_at(item.get("savedAt", "")),
+                item.get("sessionTitle") or "",
+            )))
+            items.append(card(row(
+                icon("file-text"),
+                column(text(item["filename"], strong=True), muted(meta), gap="sm"),
+                action("移除记录", "export_history_remove_" + item["id"], type="text"),
+                wrap=True,
+            )))
+        return panel(column(*items, gap="md"))
     if page == "evolve":
         d = state.get("design")
         if not d or not d["step"]:
@@ -3123,8 +3195,33 @@ def reply_view(state, request_id, entries=None, audits=None):
     declared = declared_versions(state, request_id)
     if not entries and not declared:
         return body
-    snapshots = [row(action(f"{v['file']} · v{v['id']}", "snapshot_" + str(v["id"]),
-                             openPanel="reader", icon="file-text")) for v in declared]
+    snapshots = []
+    # TurnArtifactStrip equivalent: one card per artifact handed over by this
+    # reply. The host has no artifact catalog, so the cards come from the
+    # verified declarations and extracted structure/script snapshots.
+    shown_artifacts = {}
+    for v in declared:
+        shown_artifacts[artifacts.artifact_id(v)] = v
+    for v in list(shown_artifacts.values())[:5]:
+        kind = artifacts.artifact_kind(v)
+        label = artifacts.KIND_LABELS.get(kind, "文件")
+        meta = f"{label} · v{v['id']} · {artifacts.artifact_size(v)} B"
+        if v.get("baseVersionId"):
+            meta = "已更新 · " + meta
+        snapshots.append(card(row(
+            icon("file-text" if kind in ("report", "markdown", "other") else "layout-grid"),
+            column(
+                text(artifacts.artifact_name(v), strong=True),
+                muted(meta),
+                muted(artifacts.artifact_description(v)),
+                gap="none",
+                flex=1,
+            ),
+            action("查看", "snapshot_" + str(v["id"]), openPanel="reader", icon="eye"),
+            wrap=True,
+        )))
+    if len(shown_artifacts) > 5:
+        snapshots.append(muted(f"另有 {len(shown_artifacts) - 5} 个成果，请在科研笔记 → 成果 查看。"))
     for v in declared:
         if v.get("quick_task"):
             snapshots.append(audit_card(v, (audits or {}).get(v["id"])))
@@ -3156,18 +3253,22 @@ def reply_main(state, request_id):
     cards = []
     for v in artifacts.for_reply(state, request_id):
         if v["artifact"] == "pdb":
-            cards.append(
-                row(
+            cards.append(card(row(
+                icon("layout-grid"),
+                column(
                     text(v["file"], strong=True),
-                    muted(f"{v['atoms']} 个原子 · v{v['id']}"),
-                    action(
-                        "三维预览与下载",
-                        "artifact_" + str(v["id"]),
-                        openPanel="reader",
-                        icon="eye",
-                    ),
-                )
-            )
+                    muted(f"结构 · v{v['id']} · {v['atoms']} 个原子"),
+                    gap="none",
+                    flex=1,
+                ),
+                action(
+                    "三维预览与下载",
+                    "artifact_" + str(v["id"]),
+                    openPanel="reader",
+                    icon="eye",
+                ),
+                wrap=True,
+            )))
         else:
             run = v.get("calculation", {})
             if "stdout" in run:
@@ -3323,6 +3424,20 @@ def update(state, key, value):
                                    sha=lab.digest(files[TRACE_FILES[source]]))
         else:
             return False
+        return True
+    if isinstance(key, str) and key.startswith("artifact_group_"):
+        if state.get("page") != "versions":
+            return False
+        try:
+            index = int(key[len("artifact_group_"):])
+        except ValueError:
+            return False
+        groups = artifacts.groups(state.get("versions", []))
+        if not 0 <= index < len(groups):
+            return False
+        state.update(version=groups[index]["latest"]["id"], detail="read")
+        for field in ("against", "diff_expanded", "diff_page", "source_index"):
+            state.pop(field, None)
         return True
     if key in ("diff_context", "diff_previous", "diff_next"):
         if state.get("page") != "versions" or state.get("detail") != "diff":
@@ -3506,9 +3621,16 @@ def update(state, key, value):
         "page_evolve",
         "page_versions",
         "page_preview",
+        "page_export_history",
         "tools",
     ):
         state["page"] = key.removeprefix("page_")
+    elif key == "export_search" and isinstance(value, str):
+        state["export_query"] = value.strip()[:100]
+        state["page"] = "export_history"
+    elif key == "export_filter" and isinstance(value, str) and 0 < len(value) <= 128:
+        state["export_filter"] = value
+        state["page"] = "export_history"
     elif key in ("edit_rename", "edit_seed", "edit_note", "create", "cancel"):
         state["editing"] = "fork" if key == "create" else key.removeprefix("edit_")
     elif key in ("refresh", "expand"):
@@ -3991,6 +4113,13 @@ class Research:
             self.graph_checks.pop(sid, None)
         await self.render_targets(ops, [(PANEL, "notebook")])
 
+    async def export_history_control(self, ops, key):
+        from . import export_history
+
+        identifier = key[len("export_history_remove_"):]
+        await export_history.remove(ops, identifier)
+        await self.render_targets(ops, [(PANEL, "notebook")])
+
     async def render(self, event, ops, next_handler):
         req = event.event_input
         if req.target.slot_id not in SLOTS:
@@ -4013,6 +4142,15 @@ class Research:
                 controls = composer_controls(dict(mode="tree", idea_live=dict(token=token)))
                 return await next_handler(Event(event.event_type, replace(req, root=controls)))
         state = unpack(await recovery.get(ops, STATE))
+        if (req.target.slot_id == PANEL and state.get("page") in ("versions", "export_history")):
+            from . import export_history
+
+            rows = await export_history.load(ops)
+            state["_export_history_all"] = rows
+            state["_export_history_projects"] = export_history.projects(rows)
+            state["_export_history_rows"] = export_history.visible(
+                rows, state.get("export_query", ""), state.get("export_filter", "all")
+            )
         if (req.target.slot_id == PANEL and req.target.instance_key != "reader"
                 and state.get("picker") == "carry"):
             msg = await continuity.perform(ops, state, "list")
@@ -4732,6 +4870,15 @@ class Research:
             if target.slot_id == PANEL and target.instance_key == "notebook":
                 await self.graph_control(ops, key)
             return receipt
+        if key.startswith("export_history_remove_"):
+            target = event.event_input.target
+            state = unpack(await recovery.get(ops, STATE))
+            if (sid and target.slot_id == PANEL
+                    and target.instance_key in ("", "notebook")
+                    and target.session_id == sid[1]
+                    and state.get("page") == "export_history"):
+                await self.export_history_control(ops, key)
+            return receipt
         if key == "sd_numerical":
             target = event.event_input.target
             if target.slot_id != PANEL or target.instance_key not in ("", "notebook"):
@@ -5165,6 +5312,22 @@ class Research:
                     state["export_version"] = state.get("version") or state["versions"][-1]["id"]
                 state["reader"] = "@export"
                 state["export_token"] = uuid.uuid4().hex
+                try:
+                    from . import evidence, export_history
+
+                    token = state["export_token"]
+                    selected = next((v for v in state.get("versions", [])
+                                     if v.get("id") == state.get("export_version")), None)
+                    materials = (evidence.reproduction(state, selected)
+                                 if key == "export_reproduction" and selected else None)
+                    raw = evidence.archive(state, token, reproduce=materials)
+                    entry = export_history.entry_from_export(
+                        token, len(raw), state, materials, ops)
+                    await export_history.remember(ops, entry)
+                except Exception as exc:
+                    logging.getLogger(__name__).warning(
+                        "Export history could not be recorded (%s)",
+                        type(exc).__name__)
             if key == "open_local":
                 state["reader"] = "@local"
             if key == "read_file":

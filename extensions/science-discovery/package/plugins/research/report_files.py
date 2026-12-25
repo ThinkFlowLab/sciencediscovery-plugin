@@ -88,6 +88,45 @@ async def pin_upload(ops, state, name):
     return freeze(state, "uploads/" + name, value)
 
 
+ALIAS = re.compile(r"\[((?:sourcefile|artifact)\d+)\]")
+
+
+def inherited(previous, text):
+    """Keep a re-declared report's old aliases that are still named in its body.
+
+    Aligned with SD ProvenanceRecorder.declareWorkspaceArtifact: a report writer
+    may redeclare the same logical report without repeating declare_claim; old
+    chip references whose alias still appears in the revised text stay bound.
+    """
+    if (not isinstance(previous, dict) or not previous.get("file_claims")
+            or not previous.get("inputs")):
+        return None
+    tokens = set(ALIAS.findall(text or ""))
+    inputs = [
+        dict(item) for item in previous.get("inputs", [])
+        if isinstance(item, dict)
+        and isinstance(item.get("alias"), str)
+        and item["alias"] in tokens
+    ]
+    if not inputs:
+        return None
+    aliases = {item["alias"] for item in inputs}
+    # SD keeps every old reference whose alias still appears in the revised
+    # body; a newly written alias is simply left unresolved (the outer layer
+    # reports missing chips) rather than discarding the old inherited refs.
+    claims = []
+    for claim in previous.get("file_claims", []):
+        if not isinstance(claim, dict):
+            continue
+        kept = [a for a in (claim.get("aliases") or []) if a in aliases]
+        if kept:
+            claims.append(dict(claim, aliases=kept))
+    if not claims:
+        return None
+    return dict(file_claims=claims, inputs=inputs, reference_schema=1,
+                sources=[], citations=[])
+
+
 async def declare(host, ops, turn, args):
     """Publish an immutable text snapshot to the current SD session only."""
     from . import output_files, programs, recovery
@@ -149,17 +188,53 @@ async def declare(host, ops, turn, args):
         attached = source_claims.attach(state, turn, sid, text)
     except ValueError as error:
         return dict(error=str(error))
+    if not attached and latest:
+        attached = inherited(latest, text)
     if not save_text(state, path, text, reply["file"].get("mimeType"), key, list(turn.get("trace", ()))):
         return dict(error="未登记。请检查重复提交、敏感信息、空文件或超过 5 万字的正文。")
     version = state["versions"][-1]
-    version.update(origin="llm_declared", request_id=request, artifact_root=group or version["id"])
+    origin_meta = {"declaredPath": path}
+    if args.get("base_version_id"):
+        origin_meta["baseVersionId"] = args["base_version_id"]
+    version.update(origin="llm_declared", request_id=request,
+                   artifact_root=group or version["id"], origin_meta=origin_meta)
     if attached:
         version.update(attached)
         from .report_refs import cited
         if {x["label"] for x in cited(state, version)} != {i["alias"] for i in version["inputs"]}:
             return dict(error="citation_not_resolved")
+    # SD ScientificArtifactVersion compatibility metadata. The plugin stores
+    # immutable snapshots in the session state rather than a host CAS catalog,
+    # so these fields are derived from the frozen inputs actually attached to
+    # this declaration. Execution snapshots are still host-blocked; the
+    # declaration-time input list is the authoritative plugin-side lineage.
+    input_ids = []
+    for item in list(version.get("inputs") or []) + (
+            [version["reviewed"]] if isinstance(version.get("reviewed"), dict) else []):
+        if isinstance(item, dict) and type(item.get("id")) is int:
+            ref = "version-" + str(item["id"])
+            if ref not in input_ids:
+                input_ids.append(ref)
+    version["inputArtifactVersionIds"] = input_ids
+    version["sourcePath"] = path
+    version["mediaType"] = version.get("source_mime") or "text/markdown"
+    if args.get("base_version_id"):
+        version["baseVersionId"] = args["base_version_id"]
+    from .report_refs import reader
+    view = reader(state, version) or {}
+    known = {ref.get("label") for ref in view.get("references", [])
+             if isinstance(ref, dict) and not ref.get("error")}
+    tokens = set(re.findall(r"\[((?:sourcefile|artifact|evidence)\d+)\]", text))
+    missing = sorted(tokens - known)
     await recovery.put(ops, STATE, state, expected_version=snap.version)
     turn.pop("file_claims", None)
     turn.setdefault("delivered", []).append(path)
-    return dict(artifact_id=expected[0] if latest else f"result-{version['id']}",
-                version_id=f"version-{version['id']}", path=path, sha256=digest, unchanged=False)
+    result = dict(artifact_id=expected[0] if latest else f"result-{version['id']}",
+                  version_id=f"version-{version['id']}", path=path, sha256=digest, unchanged=False)
+    if missing:
+        result["missing_aliases"] = missing
+        result["instruction"] = (
+            "报告正文包含未解析的引用别名 " + "、".join("[" + a + "]" for a in missing) +
+            "；请先 declare_claim 绑定这些别名，再重新调用 declare_artifact 声明成果。"
+        )
+    return result
