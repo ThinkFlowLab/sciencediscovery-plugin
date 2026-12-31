@@ -8,6 +8,7 @@ import time
 from . import assist, conversation, experiment, ideas, programs, setup_sd
 from openjiuwen.core.events.builtins.event_types.tool_register import ToolRegisterSpec
 from openjiuwen.core.foundation.tool import ToolCard
+from openjiuwen.core.single_agent.schema.agent_card import AgentCard
 
 BOUND = ContextVar("science.discovery.research.tool_dispatch.v1", default=None)
 INACTIVE = '{"error":"inactive_tool_context"}'
@@ -50,10 +51,37 @@ SPECS = {
     ),
     "run_shell": (
         "Run a foreground command on the session-bound SD Runner, or native WorkSwarm bash if unbound. "
-        "Host permissions apply. Pass command only. No background execution. "
+        "Host permissions apply. background=true submits a managed background execution on the bound "
+        "Runner and returns the receipt immediately (executionId/state); optional wait_ms (0-300000) "
+        "polls status until terminal or budget expiry - the wait ending does not mean the command ended. "
+        "Unbound sessions cannot use background. "
         "Use file tools for reading and editing files unless explicitly asked to execute a command.",
-        {"command": string(32000)},
+        {"command": string(32000), "background": {"type": "boolean"},
+         "wait_ms": {"type": "integer", "minimum": 0, "maximum": 300000}},
         ["command"],
+    ),
+    "execution_status": (
+        "List this session's managed background executions, or wait for one by executionId. "
+        "Without executionId: all local receipts plus Runner-side active executions for this owner. "
+        "With executionId and optional wait_ms (0-300000): poll until terminal or budget expiry. "
+        "A wait expiry means the wait ended, not the command; keep waiting or continue other work. "
+        "Never poll with sleep/tail/sed loops - use wait_ms.",
+        {"executionId": string(128), "wait_ms": {"type": "integer", "minimum": 0, "maximum": 300000}},
+        [],
+    ),
+    "execution_logs": (
+        "Read incremental logs of a managed background execution by executionId and cursor. "
+        "Returns chunks, nextCursor, truncated and retentionTruncated. Continue from nextCursor "
+        "when truncated is true.",
+        {"executionId": string(128), "cursor": {"type": "integer", "minimum": 0}},
+        ["executionId"],
+    ),
+    "execution_cancel": (
+        "Cancel a managed background execution by executionId on the bound Runner. "
+        "Cancellation is asynchronous: the returned state may still be cancelling. "
+        "Use execution_status to wait for the terminal cancelled state.",
+        {"executionId": string(128)},
+        ["executionId"],
     ),
     "declare_artifact": (
         "Register one verified UTF-8 Markdown, text, CSV, TSV, JSON, JSONL, log or TeX output "
@@ -136,6 +164,10 @@ SPECS = {
     ),
 }
 NAMES = frozenset(SPECS)
+# Tools exposed when the session is bound to an independent Runner: the shell
+# entry plus the managed-execution observer/controller (J lane 0.9.261).
+RUNNER_TOOLS = frozenset({"run_shell", "execution_status", "execution_logs", "execution_cancel"})
+RUNNER_OBSERVERS = frozenset({"execution_status", "execution_logs", "execution_cancel"})
 LOOKUPS = frozenset({"get_evolve_run", "get_evolve_budget", "get_idea_research"})
 
 
@@ -331,9 +363,93 @@ async def register_child(event, ops, next_handler):
     return await next_handler(replace(event, event_input=replace(data, subagent_config=child)))
 
 
+# --- Group 2: register the sd-<role> subagent types for task dispatch ---
+
+# Roles whose expert templates stay inactive on install (setup_sd.py keeps
+# sd-assessment-screener / sd-creative-material-design / sd-insight-aggregator
+# out of the host catalog), so they are never registered for dispatch either.
+ROLE_TYPES = (
+    "sd-literature-searcher",
+    "sd-evidence-extractor",
+    "sd-code-engineer",
+    "sd-result-evaluator",
+    "sd-report-writer",
+)
+
+EXPERTS_DIR = setup_sd.PACKAGE / "resources" / "experts"
+
+_registered_roles: set = set()
+
+
+def _role_persona(name):
+    """Return (description, persona_body) for one sd-<role> expert, or None."""
+    path = EXPERTS_DIR / name / "persona" / f"{name}.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        logging.getLogger(__name__).debug("SD persona missing: %s", name)
+        return None
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(lines) < 2:
+        return None
+    # Line 1: "SD · 文献检索 · sd-literature-searcher"; line 2 is the role summary.
+    return lines[1], text
+
+
+async def register_role_subagents(ops):
+    """Register the five sd-<role> subagent types through ops.agent.register.
+
+    Idempotent per process: roles already accepted are skipped, so repeated
+    session lifecycles do not re-register. A deny (or a missing persona) is
+    logged and skipped so one unavailable role never blocks the rest; denied
+    roles are retried on the next call because only accepted names are marked.
+    """
+    register_fn = getattr(getattr(ops, "agent", None), "register", None)
+    if not callable(register_fn):
+        return
+    for name in ROLE_TYPES:
+        if name in _registered_roles:
+            continue
+        material = _role_persona(name)
+        if material is None:
+            continue
+        summary, persona = material
+        from openjiuwen.harness.schema.config import SubAgentConfig
+
+        config = SubAgentConfig(
+            agent_card=AgentCard(
+                id=name,
+                name=name,
+                description=summary,
+            ),
+            system_prompt=(
+                f"{persona.strip()}\n\n"
+                "你是被主会话通过 subagent_spawn 派发的角色子代理。"
+                "按任务说明完成本角色职责，不扩展范围；把结论与可核验来源"
+                "（文件相对路径或文献标识）一并返回。缺少输入或工具时如实说明。"
+            ),
+            # No tools list: inherit the host default surface for this child.
+            display_name=summary,
+            role=name.removeprefix("sd-"),
+        )
+        try:
+            await register_fn(config)
+        except Exception as exc:
+            logging.getLogger(__name__).info(
+                "SD role registration %s: %s", name, type(exc).__name__
+            )
+            continue
+        _registered_roles.add(name)
+
+
+def forget_registered_roles():
+    """Reset the in-process idempotency marker (tests and forced re-register)."""
+    _registered_roles.clear()
+
+
 async def register(ops, *, runner_only=False):
     for name, (desc, props, required) in SPECS.items():
-        if runner_only and name != "run_shell":
+        if runner_only and name not in RUNNER_TOOLS:
             continue
         try:
             await ops.tool.register(
@@ -488,7 +604,7 @@ async def literature(ops, turn, state, args):
     branch = state["branches"][ix]
     saved = False
     try:
-        snap = await recovery.get(ops, STATE)
+        snap = await recovery.snapshot_or_get(ops, turn, STATE)
         latest = unpack(snap)
         if source == "host" and latest.get("mcp") != permission:
             return failure("授权已经变更，本次未采用返回的题录。")
@@ -607,17 +723,52 @@ async def script_proposal(ops, state, args, statement, algorithm):
 
 
 async def run_shell(host, ops, turn, args):
-    """Forward only foreground command requests to the host's checked shell."""
+    """Foreground on the bound Runner / native bash; background is Runner-managed (J1/J2)."""
     if (not turn.get("request_id") or not turn.get("user_query") or turn.get("native_search")
             or turn.get("brief") == "no_tools" or turn.get("local_reply")
             or turn.get("conversation_only") or turn.get("lookup_only") or turn.get("exited")):
         return dict(error="inactive_tool_context")
     command = args.get("command")
-    if (set(args) - {"command", "call_goal"} or not isinstance(command, str)
-            or not command.strip() or len(command) > 32000 or "\x00" in command):
-        return dict(error="仅支持当前工作区前台执行，请只提供非空 command。未执行。")
+    background = args.get("background")
+    wait_ms = args.get("wait_ms")
+    allowed = {"command", "call_goal", "background", "wait_ms"}
+    if (set(args) - allowed or not isinstance(command, str)
+            or not command.strip() or len(command) > 32000 or "\x00" in command
+            or background not in (None, True, False)
+            or (wait_ms is not None and (type(wait_ms) is not int or not 0 <= wait_ms <= 300000))):
+        return dict(error="仅支持当前工作区执行，参数需为非空 command（≤32000 字符）、可选 background（布尔）与 wait_ms（0–300000 毫秒整数）。未执行。")
     from . import sd_runner
+    import uuid as _uuid
     target = sd_runner.binding(host.sid(ops))
+    if background:
+        if target is None or target is False:
+            return dict(error="当前会话未绑定 Runner，无受管后台执行。请先绑定 Runner 或使用前台执行。", executed=False)
+        if "runner_target" in turn and target.runner != turn.get("runner_target"):
+            return dict(error="RUNNER_BINDING_CHANGED", executed=False)
+        execution_id = _uuid.uuid4().hex
+        try:
+            record = await asyncio.to_thread(
+                sd_runner.submit, target, execution_id, command, True)
+        except (OSError, ValueError) as exc:
+            return dict(error="RUNNER_SUBMIT_FAILED", detail=str(exc)[:200], executed=False, retry=True)
+        if wait_ms:
+            deadline = time.monotonic() + wait_ms / 1000
+            delay = 0.2
+            while True:
+                try:
+                    view = await asyncio.to_thread(sd_runner.status, target, execution_id)
+                except (OSError, ValueError) as exc:
+                    return dict(executionId=execution_id, state="unknown", waitExpired=True,
+                                error="RUNNER_STATUS_UNAVAILABLE", detail=str(exc)[:200])
+                if view.get("state") in sd_runner.TERMINAL:
+                    return dict(view, waitBudgetMs=wait_ms)
+                if time.monotonic() >= deadline:
+                    return dict(view, waitExpired=True, waitBudgetMs=wait_ms)
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 2.0)
+        return dict(runnerId=target.runner, executionId=record["executionId"], state=record["state"],
+                    phase=record.get("phase"), background=True, command=command[:200],
+                    hint="已受理为受管后台执行。用 execution_status 可继续等待或查询，execution_logs 读增量日志，execution_cancel 取消。")
     if "runner_target" in turn or target is not None:
         if not target or target.runner != turn.get("runner_target"):
             return dict(error="RUNNER_BINDING_CHANGED", executed=False)
@@ -635,6 +786,109 @@ async def run_shell(host, ops, turn, args):
     if not output.text:
         return dict(error="未收到宿主命令结果，请先核查工作区，切勿自动重试。")
     return dict(tool="bash", output=output.text, success=getattr(output.result, "success", None))
+
+
+async def execution_status(host, ops, turn, args):
+    """J4: list receipts or wait for one. A wait expiry is not a command end."""
+    from . import sd_runner
+    execution_id = args.get("executionId")
+    wait_ms = args.get("wait_ms")
+    if wait_ms is not None and (type(wait_ms) is not int or not 0 <= wait_ms <= 300000):
+        return dict(error="wait_ms 需为 0–300000 毫秒整数。")
+    target = sd_runner.binding(host.sid(ops))
+    if target is None or target is False:
+        records = sd_runner.load_records(host.sid(ops)[1])
+        if not records:
+            return dict(error="当前会话未绑定 Runner，也没有本地受理记录。")
+        return dict(executions=records, runnerBound=False)
+    if not execution_id:
+        records = await asyncio.to_thread(sd_runner.reconcile, target)
+        return dict(executions=records, runnerId=target.runner, runnerBound=True)
+    if wait_ms is not None:
+        deadline = time.monotonic() + wait_ms / 1000
+        delay = 0.2
+        while True:
+            try:
+                view = await asyncio.to_thread(sd_runner.status, target, execution_id)
+            except (OSError, ValueError) as exc:
+                return dict(executionId=execution_id, state="unknown",
+                            error="RUNNER_STATUS_UNAVAILABLE", detail=str(exc)[:200])
+            if view.get("state") in sd_runner.TERMINAL:
+                return dict(view, waitBudgetMs=wait_ms)
+            if time.monotonic() >= deadline:
+                return dict(view, waitExpired=True, waitBudgetMs=wait_ms,
+                            hint="wait 结束，命令未必结束。可再次用 wait_ms 继续等待，或先做其他事稍后再查。")
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 2.0)
+    try:
+        view = await asyncio.to_thread(sd_runner.status, target, execution_id)
+    except ValueError as exc:
+        return dict(error=str(exc)[:200])
+    except OSError as exc:
+        return dict(error="RUNNER_STATUS_UNAVAILABLE", detail=str(exc)[:200])
+    return dict(view, hint="查询完成。命令仍在执行时可用 wait_ms 继续等待。")
+
+
+async def execution_logs(host, ops, turn, args):
+    """C4/C6: incremental logs by cursor with a continuation hint."""
+    from . import sd_runner
+    execution_id = args.get("executionId")
+    cursor = args.get("cursor", 0)
+    if not isinstance(execution_id, str) or not execution_id.strip():
+        return dict(error="需要非空 executionId。")
+    if type(cursor) is not int or cursor < 0:
+        return dict(error="cursor 需为非负整数。")
+    target = sd_runner.binding(host.sid(ops))
+    if target is None or target is False:
+        return dict(error="当前会话未绑定 Runner，无法读取执行日志。")
+    try:
+        data = await asyncio.to_thread(sd_runner.logs, target, execution_id, cursor)
+    except ValueError as exc:
+        return dict(error=str(exc)[:200])
+    except OSError as exc:
+        return dict(error="RUNNER_LOGS_UNAVAILABLE", detail=str(exc)[:200])
+    out = dict(data)
+    if data.get("truncated") or data.get("retentionTruncated"):
+        out["hint"] = "日志被截断，请用 nextCursor 作为 cursor 继续读取。"
+    return out
+
+
+async def execution_cancel(host, ops, turn, args):
+    """D1/D2: request cancellation, then wait for the terminal state."""
+    from . import sd_runner
+    execution_id = args.get("executionId")
+    if not isinstance(execution_id, str) or not execution_id.strip():
+        return dict(error="需要非空 executionId。")
+    target = sd_runner.binding(host.sid(ops))
+    if target is None or target is False:
+        return dict(error="当前会话未绑定 Runner，无法取消执行。")
+    try:
+        await asyncio.to_thread(sd_runner.cancel, target, execution_id)
+    except ValueError as exc:
+        return dict(error=str(exc)[:200])
+    except OSError as exc:
+        return dict(error="RUNNER_CANCEL_UNAVAILABLE", detail=str(exc)[:200])
+    # Wait briefly (bounded 5s) for the terminal cancelled state.
+    deadline = time.monotonic() + 5
+    delay = 0.2
+    view = dict(executionId=execution_id, state="cancelling")
+    while time.monotonic() < deadline:
+        try:
+            view = await asyncio.to_thread(sd_runner.status, target, execution_id)
+        except (OSError, ValueError):
+            break
+        if view.get("state") in sd_runner.TERMINAL:
+            break
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, 1.0)
+    out = dict(view, hint="取消已请求。取消不等同进程已停，用 execution_status 查到终止状态。")
+    # Settle the local receipt when the Runner reports a terminal state.
+    if view.get("state") in sd_runner.TERMINAL:
+        try:
+            await asyncio.to_thread(sd_runner.reconcile, target)
+        except (OSError, ValueError):
+            pass
+    return out
 
 
 async def invoke(host, ops, name, args):
@@ -655,6 +909,12 @@ async def invoke(host, ops, name, args):
         return await session_lookup(ops, name, args)
     if name == "run_shell":
         return await run_shell(host, ops, turn, args)
+    if name == "execution_status":
+        return await execution_status(host, ops, turn, args)
+    if name == "execution_logs":
+        return await execution_logs(host, ops, turn, args)
+    if name == "execution_cancel":
+        return await execution_cancel(host, ops, turn, args)
     if name in ("query_graph", "declare_claim"):
         from . import source_claims
 
@@ -667,8 +927,9 @@ async def invoke(host, ops, name, args):
         from . import report_refs
 
         return report_refs.material(turn)
-    snap = await recovery.get(ops, STATE)
+    snap = await recovery.snapshot_or_get(ops, turn, STATE)
     s = unpack(snap)
+    await host.attach_defaults(ops, s)
     d = s.get("design")
     if name == "search_literature":
         return await literature(ops, turn, s, args)

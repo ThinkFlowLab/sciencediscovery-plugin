@@ -3,13 +3,127 @@
 from datetime import datetime, timezone
 from hashlib import sha256
 from io import BytesIO
+import gzip
 import json
+import logging
+import os
+from pathlib import Path
 import re
 import tarfile
+
+PACKAGE_VERSION = json.loads(
+    Path(__file__).with_name("manifest.json").read_text(encoding="utf-8")
+)["package"]["version"]
 
 
 def encode(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+# Export ceilings shared with the SD reader. Numbers follow the original
+# packages/research-package/src/index.ts:30-63 (entry, single-file, records
+# metadata and archive byte bounds) so the exporter never writes a package the
+# same build would refuse to read back.
+MIB = 1024 * 1024
+RESEARCH_PACKAGE_MAX_ENTRIES = 100_000
+RESEARCH_PACKAGE_MAX_FILE_BYTES = 32 * 1024 * MIB
+RESEARCH_PACKAGE_MAX_METADATA_BYTES = 64 * MIB
+RESEARCH_PACKAGE_DEFAULT_MAX_BYTES = 5 * 1024 * MIB
+# Largest size an 11-digit octal tar field can hold: 8 GiB - 1.
+RESEARCH_PACKAGE_MAX_MAX_BYTES = 8 * 1024 * MIB - 1
+RESEARCH_PACKAGE_MIN_MAX_BYTES = 64 * MIB
+RESEARCH_PACKAGE_MAX_BYTES_ENV = "SCIENCE_AGENT_RESEARCH_PACKAGE_MAX_BYTES"
+TAR_BLOCK = 512
+
+
+def resolve_max_bytes(raw=None):
+    """One archive byte cap: default 5 GiB, overridable by the environment in
+    [64 MiB, 8 GiB - 1]. A value that cannot be honoured falls back to the
+    default instead of raising, because this module is imported inside the host
+    extension process (index.ts:133-143 throws at startup; plugin logs only)."""
+    value = raw if raw is not None else os.environ.get(RESEARCH_PACKAGE_MAX_BYTES_ENV)
+    if value is None or str(value).strip() == "":
+        return RESEARCH_PACKAGE_DEFAULT_MAX_BYTES
+    text = str(value).strip()
+    if not re.fullmatch(r"[0-9]+", text):
+        logging.getLogger(__name__).debug("invalid %s: %r", RESEARCH_PACKAGE_MAX_BYTES_ENV, value)
+        return RESEARCH_PACKAGE_DEFAULT_MAX_BYTES
+    requested = int(text)
+    if requested < RESEARCH_PACKAGE_MIN_MAX_BYTES or requested > RESEARCH_PACKAGE_MAX_MAX_BYTES:
+        logging.getLogger(__name__).debug("out-of-range %s: %r", RESEARCH_PACKAGE_MAX_BYTES_ENV, value)
+        return RESEARCH_PACKAGE_DEFAULT_MAX_BYTES
+    return requested
+
+
+def _mebibytes(n):
+    """Rounded up, never truncated: a display that rounds down can print the
+    limit as the size it exceeded (index.ts:98)."""
+    return f"{(n + MIB - 1) // MIB} MiB"
+
+
+def _size_label(n):
+    """Human label: whole GiB as GiB, otherwise rounded-up MiB."""
+    if n % (1024 * MIB) == 0:
+        return f"{n // (1024 * MIB)} GiB"
+    return _mebibytes(n)
+
+
+def research_package_too_large_message(max_bytes=None):
+    """Over the archive byte cap (index.ts:81-89 RESEARCH_PACKAGE_TOO_LARGE)."""
+    limit = RESEARCH_PACKAGE_DEFAULT_MAX_BYTES if max_bytes is None else max_bytes
+    return (f"研究包超过归档大小上限 {_size_label(limit)}，"
+            "请减少导出的版本或缩小选择范围后重试。")
+
+
+def research_package_metadata_too_large_message(records_bytes, requested_full_trajectory=False):
+    """records.json over the metadata bound. The remedy follows what the caller
+    actually asked for: the plugin export has no full-trajectory switch, so the
+    neutral sentence is used unless the flag is set explicitly
+    (index.ts:101-110; index.test.ts:416-427)."""
+    cause = (f"研究包说明 records.json 不能超过 {_mebibytes(RESEARCH_PACKAGE_MAX_METADATA_BYTES)}"
+             f"（本次选择将写出 {_mebibytes(records_bytes)}），"
+             "因为同一版本的阅读器会整条读取该条目。")
+    if requested_full_trajectory:
+        return cause + "请关闭完整轨迹后重新导出，或缩小选择范围（更少的版本或更小的导出级别）后重试。"
+    return cause + "请缩小选择范围（更少的版本或更小的导出级别）后重试。"
+
+
+def research_package_entries_too_large_message():
+    """Over the entry ceiling (index.ts:495)."""
+    return (f"研究包条目数超过上限 {RESEARCH_PACKAGE_MAX_ENTRIES}，"
+            "请缩小选择范围后重新导出。")
+
+
+def research_package_file_too_large_message():
+    """One object over the single-file bound (index.ts:463)."""
+    return f"研究包中的单个文件不能超过 {_size_label(RESEARCH_PACKAGE_MAX_FILE_BYTES)}。"
+
+
+def _padded_size(size):
+    """One tar block plus the payload, rounded up: the size the archive charges
+    (index.ts:247 paddedSize)."""
+    return TAR_BLOCK + ((size + TAR_BLOCK - 1) // TAR_BLOCK) * TAR_BLOCK
+
+
+def _check_limits(files, manifest_bytes, max_bytes):
+    """Refuse before any tar header is written (index.ts:478-503).
+    Raises ResearchPackageLimitError (a ValueError) with a user-facing message."""
+    entries = len(files) + 1  # manifest.json is written next to files
+    if entries > RESEARCH_PACKAGE_MAX_ENTRIES:
+        raise ResearchPackageLimitError(research_package_entries_too_large_message())
+    records_bytes = len(files["records.json"])
+    if records_bytes > RESEARCH_PACKAGE_MAX_METADATA_BYTES:
+        raise ResearchPackageLimitError(
+            research_package_metadata_too_large_message(records_bytes)
+        )
+    for data in files.values():
+        if len(data) > RESEARCH_PACKAGE_MAX_FILE_BYTES:
+            raise ResearchPackageLimitError(research_package_file_too_large_message())
+    total = TAR_BLOCK * 2 + sum(
+        _padded_size(size) for size in [len(manifest_bytes), *(len(d) for d in files.values())]
+    )
+    if total > max_bytes:
+        raise ResearchPackageLimitError(research_package_too_large_message(max_bytes))
 
 
 # Restrict exported extensions to passive formats the Desktop and plugin
@@ -22,6 +136,15 @@ FORMATS = {
     "mmcif": ("structure", "chemical/x-mmcif"), "sdf": ("structure", "chemical/x-mdl-sdfile"),
     "mol": ("structure", "chemical/x-mdl-molfile"), "xyz": ("structure", "chemical/x-xyz"),
 }
+
+# The I2 refusal exception is part of the public contract of this module
+# (reader parity): it is raised for every export limit breach and inherits
+# ValueError so callers that only know the generic contract still catch it.
+TAR_MAX_ENTRY_BYTES = 8 * 1024 * MIB - 1
+
+
+class ResearchPackageLimitError(ValueError):
+    """A package crossed a hard export limit; refuse instead of truncating."""
 
 
 def suffix(v):
@@ -390,7 +513,7 @@ def reference_lists(history):
             yield "references/" + prefix + ".csl.json", items, label
 
 
-def archive(state, token, *, reproduce=None):
+def archive(state, token, *, reproduce=None, created_at=None):
     title = export_title(state, reproduce)
     sid = "session-" + token
     project = "project-" + token
@@ -466,7 +589,7 @@ def archive(state, token, *, reproduce=None):
             )
     # Importing workspace rows alone does not make them visible in the
     # Desktop artifact panel. Keep bytes in the original content store.
-    created = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    created = created_at or datetime.now(timezone.utc).isoformat(timespec="seconds")
     for row in workspace:
         path = row["path"]
         if path in reference_labels:
@@ -489,6 +612,10 @@ def archive(state, token, *, reproduce=None):
         runEvents=[],
     )
     files["records.json"] = encode(dict(sessions=[session], artifacts=artifacts))
+    # I2: refuse rather than truncate — an importer that silently drops rows
+    # would hand the reader a package whose manifest no longer matches. The
+    # single guard lives in _check_limits(), which runs before the first tar
+    # header is written.
     omissions = [
         "不含会话原文、外部项目文件、运行环境和完整执行轨迹。截断的版本只包含保存的片段。"
     ]
@@ -517,6 +644,12 @@ def archive(state, token, *, reproduce=None):
         )
         for p, b in files.items()
     ]
+    buf = BytesIO()
+    # I3: deterministic order — same state, same bytes. The inventory and the
+    # tar members are sorted by path, so an export is reproducible byte for
+    # byte apart from the timestamps the format itself carries.
+    ordered = {path: files[path] for path in sorted(files)}
+    inventory = sorted(inventory, key=lambda entry: entry["path"])
     manifest = dict(
         format="sciencediscovery-research-package",
         schemaVersion=1,
@@ -524,20 +657,24 @@ def archive(state, token, *, reproduce=None):
         createdAt=created,
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.244",
+            version=PACKAGE_VERSION,
             plugin="science.discovery.native",
-            pluginVersion="0.9.244",
+            pluginVersion=PACKAGE_VERSION,
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,
         omissions=omissions,
     )
-    buf = BytesIO()
-    with tarfile.open(
-        fileobj=buf, mode="w:gz", format=tarfile.USTAR_FORMAT, compresslevel=5
-    ) as tar:
-        for path, data in {"manifest.json": encode(manifest), **files}.items():
-            entry = tarfile.TarInfo(path)
-            entry.size = len(data)
-            tar.addfile(entry, BytesIO(data))
+    manifest_bytes = encode(manifest)
+    _check_limits(files, manifest_bytes, resolve_max_bytes())
+    # Pin the gzip header mtime so the archive bytes do not depend on the
+    # wall clock once createdAt is fixed.
+    with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=5, mtime=0) as gz:
+        with tarfile.open(
+            fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT
+        ) as tar:
+            for path, data in {"manifest.json": manifest_bytes, **ordered}.items():
+                entry = tarfile.TarInfo(path)
+                entry.size = len(data)
+                tar.addfile(entry, BytesIO(data))
     return buf.getvalue()

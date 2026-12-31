@@ -5,9 +5,46 @@ from pathlib import Path
 import sys
 import tarfile
 import unittest
+import unittest.mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from package.plugins.research import design, evidence, experiment, lab, recovery
+
+
+class PackageLimitConstants(unittest.TestCase):
+    """I2: export limits mirror upstream packages/research-package (SD)."""
+
+    def test_entry_metadata_and_package_limits_match_sd(self):
+        self.assertEqual(evidence.RESEARCH_PACKAGE_MAX_ENTRIES, 100_000)
+        self.assertEqual(evidence.RESEARCH_PACKAGE_MAX_METADATA_BYTES, 64 * 1024 * 1024)
+        self.assertEqual(evidence.RESEARCH_PACKAGE_MIN_MAX_BYTES, 64 * 1024 * 1024)
+        self.assertEqual(evidence.RESEARCH_PACKAGE_MAX_MAX_BYTES, 8 * 1024 * 1024 * 1024 - 1)
+        self.assertEqual(evidence.TAR_MAX_ENTRY_BYTES, 8 * 1024 * 1024 * 1024 - 1)
+
+    def test_archive_raises_over_entry_limit(self):
+        state = dict(mode="tree", active=0, branches=[dict(name="Q", notes=[])])
+        with unittest.mock.patch.object(evidence, "RESEARCH_PACKAGE_MAX_ENTRIES", 2):
+            with self.assertRaises(evidence.ResearchPackageLimitError):
+                evidence.archive(state, "session")
+
+
+class DeterministicExportTests(unittest.TestCase):
+    """I3: same state, same bytes — the export order is stable."""
+
+    def setUp(self):
+        self.state = dict(mode="tree", active=0, branches=[dict(name="Q", notes=[])])
+        for name in ("b.py", "a.md", "c.json"):
+            lab.save(self.state, name, name, source=name)
+
+    def test_tar_member_order_is_deterministic(self):
+        first = evidence.archive(self.state, "t")
+        second = evidence.archive(dict(self.state), "t")
+        names = lambda raw: [
+            m.name for m in tarfile.open(fileobj=io.BytesIO(raw)).getmembers()
+            if m.name not in ("manifest.json", "records.json", "README.md")
+        ]
+        self.assertEqual(names(first), sorted(names(first)))
+        self.assertEqual(names(first), names(second))
 
 
 def unpack(state, reproduce=None):
@@ -206,6 +243,139 @@ class PackageTests(unittest.TestCase):
         j = v["judgment"]
         j["files"]["project.json"] = j["files"].pop("会话实验草案")
         self.assertIsNone(evidence.reproduction(self.state, v))
+
+    def test_export_refuses_entry_ceiling_before_writing(self):
+        from unittest.mock import patch
+        from package.plugins.research import evidence
+        with patch.object(evidence, "RESEARCH_PACKAGE_MAX_ENTRIES", 2), \
+             patch.object(evidence.tarfile, "open") as opened:
+            with self.assertRaises(ValueError) as caught:
+                evidence.archive(self.state, "session")
+            opened.assert_not_called()
+        self.assertTrue(str(caught.exception))
+        with patch.object(evidence, "RESEARCH_PACKAGE_MAX_ENTRIES", 5):
+            raw = evidence.archive(self.state, "session")
+        self.assertGreater(len(raw), 0)
+
+    def test_export_refuses_oversized_records_metadata(self):
+        from unittest.mock import patch
+        from package.plugins.research import evidence
+        with patch.object(evidence, "RESEARCH_PACKAGE_MAX_METADATA_BYTES", 10), \
+             patch.object(evidence.tarfile, "open") as opened:
+            with self.assertRaises(ValueError) as caught:
+                evidence.archive(self.state, "session")
+            opened.assert_not_called()
+        self.assertTrue(str(caught.exception))
+
+    def test_export_refuses_package_over_total_cap(self):
+        from unittest.mock import patch
+        from package.plugins.research import evidence
+        with patch.object(evidence, "RESEARCH_PACKAGE_DEFAULT_MAX_BYTES", 1024), \
+             patch.object(evidence.tarfile, "open") as opened:
+            with self.assertRaises(ValueError) as caught:
+                evidence.archive(self.state, "session")
+            opened.assert_not_called()
+        self.assertTrue(str(caught.exception))
+
+    def test_export_refuses_oversized_single_file(self):
+        from unittest.mock import patch
+        from package.plugins.research import evidence
+        with patch.object(evidence, "RESEARCH_PACKAGE_MAX_FILE_BYTES", 5), \
+             patch.object(evidence.tarfile, "open") as opened:
+            with self.assertRaises(ValueError) as caught:
+                evidence.archive(self.state, "session")
+            opened.assert_not_called()
+        self.assertTrue(str(caught.exception))
+
+    def test_research_package_env_override_falls_back_on_bad_value(self):
+        from unittest.mock import patch
+        from package.plugins.research import evidence
+        mib = 1024 * 1024
+        default = evidence.RESEARCH_PACKAGE_DEFAULT_MAX_BYTES
+        with patch.dict("os.environ", {evidence.RESEARCH_PACKAGE_MAX_BYTES_ENV: ""}):
+            self.assertEqual(evidence.resolve_max_bytes(), default)
+        self.assertEqual(evidence.resolve_max_bytes(""), default)
+        for bad in ("not-a-number", "5g", "1", "1.5", str(9 * 1024 ** 3), str(999 * 1024 ** 3)):
+            self.assertEqual(evidence.resolve_max_bytes(bad), default)
+        self.assertEqual(evidence.resolve_max_bytes(str(64 * mib)), 64 * mib)
+        self.assertEqual(evidence.resolve_max_bytes(str(8 * 1024 ** 3 - 1)), 8 * 1024 ** 3 - 1)
+        with patch.dict("os.environ", {evidence.RESEARCH_PACKAGE_MAX_BYTES_ENV: str(64 * mib)}):
+            self.assertEqual(evidence.resolve_max_bytes(), 64 * mib)
+
+
+    def test_refusal_never_prints_limit_as_exceeded_size(self):
+        import re
+        from package.plugins.research import evidence
+        mib = 1024 * 1024
+        limit_bytes = 64 * mib
+        for over in (1, 512 * 1024, mib - 1):
+            message = evidence.research_package_metadata_too_large_message(limit_bytes + over, True)
+            shown = re.search(r"将写出 (\d+) MiB", message)
+            limit = re.search(r"不能超过 (\d+) MiB", message)
+            self.assertIsNotNone(shown, message)
+            self.assertIsNotNone(limit, message)
+            self.assertGreater(int(shown.group(1)), int(limit.group(1)), message)
+
+    def test_metadata_refusal_does_not_mention_full_trajectory(self):
+        from package.plugins.research import evidence
+        mib = 1024 * 1024
+        neutral = evidence.research_package_metadata_too_large_message(64 * mib + 1)
+        self.assertIn("缩小选择范围", neutral)
+        self.assertNotIn("完整轨迹", neutral)
+        with_trajectory = evidence.research_package_metadata_too_large_message(64 * mib + 1, True)
+        self.assertIn("完整轨迹", with_trajectory)
+
+    def test_refusal_messages_name_limits_without_over_value(self):
+        from unittest.mock import patch
+        from package.plugins.research import evidence
+        self.assertEqual(evidence.RESEARCH_PACKAGE_MAX_ENTRIES, 100_000)
+        self.assertEqual(evidence.RESEARCH_PACKAGE_MAX_FILE_BYTES, 32 * 1024 ** 3)
+        self.assertEqual(evidence.RESEARCH_PACKAGE_MAX_METADATA_BYTES, 64 * 1024 ** 2)
+        self.assertEqual(evidence.RESEARCH_PACKAGE_DEFAULT_MAX_BYTES, 5 * 1024 ** 3)
+        self.assertIn("5 GiB", evidence.research_package_too_large_message())
+        self.assertIn("100000", evidence.research_package_entries_too_large_message())
+        self.assertIn("32 GiB", evidence.research_package_file_too_large_message())
+        self.assertIn("64 MiB", evidence.research_package_metadata_too_large_message(64 * 1024 ** 2 + 1))
+        with patch.object(evidence, "RESEARCH_PACKAGE_MAX_ENTRIES", 2), \
+             patch.object(evidence.tarfile, "open") as opened:
+            with self.assertRaises(ValueError) as caught:
+                evidence.archive(self.state, "session")
+            opened.assert_not_called()
+        self.assertIn("2", str(caught.exception))
+        self.assertNotIn("5", str(caught.exception))
+    def test_producer_version_follows_manifest(self):
+        manifest = json.loads(
+            (Path(__file__).resolve().parents[1] / "package/plugins/research/manifest.json")
+            .read_text(encoding="utf-8")
+        )["package"]["version"]
+        raw = evidence.archive(self.state, "producer")
+        with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+            producer = json.load(archive.extractfile("manifest.json"))["producer"]
+        self.assertEqual(producer["version"], manifest)
+        self.assertEqual(producer["pluginVersion"], manifest)
+        self.assertEqual(producer["product"], "ScienceDiscovery")
+        self.assertEqual(producer["plugin"], "science.discovery.native")
+        self.assertEqual(evidence.PACKAGE_VERSION, manifest)
+
+    def test_archive_is_deterministic_with_fixed_created_at(self):
+        first = evidence.archive(
+            self.state, "deterministic", created_at="2026-01-01T00:00:00+00:00"
+        )
+        second = evidence.archive(
+            self.state, "deterministic", created_at="2026-01-01T00:00:00+00:00"
+        )
+        self.assertEqual(first, second)
+        with tarfile.open(fileobj=io.BytesIO(first)) as archive:
+            manifest = json.load(archive.extractfile("manifest.json"))
+        self.assertEqual(manifest["createdAt"], "2026-01-01T00:00:00+00:00")
+
+    def test_archive_default_created_at_is_current(self):
+        raw = evidence.archive(self.state, "default-time")
+        with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+            manifest = json.load(archive.extractfile("manifest.json"))
+        self.assertRegex(
+            manifest["createdAt"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$"
+        )
 
 
 class ProjectPackage(unittest.IsolatedAsyncioTestCase):
