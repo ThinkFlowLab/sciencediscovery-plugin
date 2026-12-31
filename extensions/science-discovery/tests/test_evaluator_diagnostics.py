@@ -1,6 +1,6 @@
 """Diagnostic boundaries. Never include a script's output in an engine error."""
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from package.plugins.research import programs
 
@@ -69,3 +69,48 @@ class Recover(unittest.IsolatedAsyncioTestCase):
         self.assertIn("尚未执行", d["error"])
         self.assertTrue(d["probeEpoch"])
         self.assertEqual(d["step"], 1)
+
+    async def test_probe_transport_failure_names_the_stage(self):
+        from package.plugins.research import experiment, runtime_client
+
+        plan = dict(kind="program", step=1, status="design")
+        for frozen_stage, one_stage, expected in [
+            (
+                "冻结输入",
+                RuntimeError("ticket expired"),
+                "隔离试跑失败（阶段：冻结输入）",
+            ),
+            (
+                None,
+                RuntimeError("MCP worker closed"),
+                "隔离试跑失败（阶段：隔离试跑）",
+            ),
+        ]:
+            d = dict(plan)
+            with self.subTest(stage=expected):
+                if frozen_stage:
+                    with (
+                        patch.object(
+                            programs, "frozen",
+                            AsyncMock(side_effect=RuntimeError(frozen_stage)),
+                        ),
+                        patch.object(runtime_client, "one") as run,
+                    ):
+                        await experiment.forward(d, None)
+                        run.assert_not_called()
+                else:
+                    with (
+                        patch.object(
+                            programs, "frozen",
+                            AsyncMock(return_value=["baseline", "script"]),
+                        ),
+                        patch.object(
+                            runtime_client, "one",
+                            AsyncMock(side_effect=one_stage),
+                        ),
+                    ):
+                        await experiment.forward(d, None)
+                self.assertIn(expected, d["error"])
+                self.assertNotIn("ticket expired", d["error"])
+                self.assertNotIn("MCP worker closed", d["error"])
+                self.assertNotIn("probe", d)

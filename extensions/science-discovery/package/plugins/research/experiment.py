@@ -617,10 +617,12 @@ async def forward(d, ops):
         return
     if d["step"] == 1:
         if d["kind"] == "program":
+            stage = "冻结输入"
             try:
                 data = await programs.frozen(ops, d)
                 from . import runtime_client
 
+                stage = "隔离试跑"
                 d["probe"] = await runtime_client.one(
                     "evolve_probe", dict(plan=d, data=data)
                 )
@@ -628,7 +630,9 @@ async def forward(d, ops):
                 d["error"] = str(e)
                 return
             except Exception:
-                d["error"] = "隔离试跑失败。请检查评估脚本、依赖、8 秒限时和隔离权限。"
+                d["error"] = (
+                    f"隔离试跑失败（阶段：{stage}）。请检查评估脚本、依赖、8 秒限时和隔离权限。"
+                )
                 return
         elif d["kind"] == "codec":
             try:
